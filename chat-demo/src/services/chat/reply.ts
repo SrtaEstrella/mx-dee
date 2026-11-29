@@ -191,12 +191,13 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
 }
 
 /**
- * 已结束或停止且有回答文本的回复才放进上下文；被安全拒绝的轮次不回传。
+ * 已结束、被停止或出错但有正文的回复都放进上下文；被安全拒绝的轮次不回传。
  * 服务端模板提示不进入上下文。
+ * 出错但已生成部分正文时同样要回传，否则界面上看得见的回答在下一轮会凭空消失。
  */
 const isUsableReply = (message: Message): message is AssistantMessage =>
   message.role === 'assistant' &&
-  (message.status === 'done' || message.status === 'stopped') &&
+  (message.status === 'done' || message.status === 'stopped' || message.status === 'error') &&
   message.stopReason !== 'refusal' &&
   !message.blocks.some((block) => block.type === 'text' && block.isTemplate) &&
   getReplyText(message) !== ''

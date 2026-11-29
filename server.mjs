@@ -658,7 +658,9 @@ async function handleMessages(req, res) {
   }
 
   log(
-    `[messages] → ${provider.name}(${provider.platform}) model=${upstreamBody.model} | ${reasons.join(' / ')}`
+    `[messages] → ${provider.name}(${provider.platform}) model=${upstreamBody.model} msgs=${
+      Array.isArray(upstreamBody.messages) ? upstreamBody.messages.length : 0
+    } | ${reasons.join(' / ')}`
   )
 
   let upstreamRes
