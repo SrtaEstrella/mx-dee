@@ -19,6 +19,32 @@
   -webkit-app-region: drag;
 }
 
+/* 离开底部时浮在输入框上方，回到列表末尾 */
+.jumpBottom {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 50%;
+  background-color: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  box-shadow: var(--dsw-shadow-lv2);
+  transform: translateX(-50%);
+  cursor: pointer;
+  transition: color 0.2s, background-color 0.2s;
+}
+
+.jumpBottom:hover {
+  color: var(--dsw-alias-label-primary);
+  background-color: var(--dsw-alias-bg-layer-3);
+}
+
 /* 会话页右上角的操作区（对话内搜索） */
 .actions {
   display: flex;
@@ -46,8 +72,7 @@
 .inputContainer {
   position: sticky;
   bottom: 0;
-  z-index: 10;
-  display: flex;
+  z-index: 10;  display: flex;
   flex-direction: column;
   align-items: center;
   box-sizing: border-box;

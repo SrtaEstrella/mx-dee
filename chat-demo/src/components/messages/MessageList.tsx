@@ -10,7 +10,7 @@ import { selectMessageVersion } from '../../services/chat/store.js'
 import type { Session } from '../../services/chat/types.js'
 import { closeSearchPanel } from '../search/searchPanelState.js'
 import { AssistantMessage } from './AssistantMessage.js'
-import { ScrollToBottomContext } from './scrollContext.js'
+import { AtBottomContext, JumpToBottomContext, ScrollToBottomContext } from './scrollContext.js'
 import { useMessageWindow } from './messageWindow.js'
 import { TurnRuler, type Turn } from './TurnRuler.js'
 import { UserMessage } from './UserMessage.js'
@@ -79,12 +79,27 @@ export const MessageList = ({
     setPreviousVersions(versions)
   }
   const lastMessageId = messages.at(-1)?.id
+  /** 是否停在底部附近，用于「回到底部」按钮 */
+  const [atBottom, setAtBottom] = useState(true)
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current
     if (el && stickyRef.current) {
       el.scrollTop = el.scrollHeight
       scrollTopRef.current = el.scrollTop
     }
+  }, [])
+
+  /** 用户点「回到底部」：恢复跟随并直接落到末尾，不依赖 sticky 当前状态 */
+  const jumpToBottom = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) {
+      return
+    }
+    stickyRef.current = true
+    // 平滑滚动在内容高度变化时会被打断，落点可能不足，这里直接对齐到底
+    el.scrollTop = el.scrollHeight
+    scrollTopRef.current = el.scrollTop
+    setAtBottom(true)
   }, [])
 
   // 内容、键盘和输入框高度变化时，继续遵循当前跟随状态。
@@ -206,6 +221,7 @@ export const MessageList = ({
       } else if (el.scrollTop < scrollTopRef.current) {
         stickyRef.current = false
       }
+      setAtBottom(nearBottom)
       // 滚到接近顶部时继续向上补渲染
       if (el.scrollTop < LOAD_EARLIER_THRESHOLD && windowStartRef.current > 0) {
         loadEarlier()
@@ -237,7 +253,9 @@ export const MessageList = ({
 
   return (
     <ScrollToBottomContext.Provider value={scrollToBottom}>
-      <div className={styles.wrapper}>
+      <AtBottomContext.Provider value={atBottom}>
+        <JumpToBottomContext.Provider value={jumpToBottom}>
+          <div className={styles.wrapper}>
         <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
           <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
             <div ref={contentRef} className={styles.column}>
@@ -273,7 +291,9 @@ export const MessageList = ({
           {footer}
         </div>
         <TurnRuler turns={turns} scrollRef={scrollRef} siderCollapsed={siderCollapsed} />
-      </div>
+          </div>
+        </JumpToBottomContext.Provider>
+      </AtBottomContext.Provider>
     </ScrollToBottomContext.Provider>
   )
 }
