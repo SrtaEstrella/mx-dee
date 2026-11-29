@@ -19,11 +19,11 @@
   -webkit-app-region: drag;
 }
 
-/* 离开底部时浮在输入框上方靠右，与官方位置一致 */
+/* 离开底部时浮在输入框上方靠右，间距与官方一致 */
 .jumpBottom {
   position: absolute;
   right: 32px;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 40px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -38,12 +38,21 @@
     inset 0 0 0 1px var(--dsw-alias-border-l2),
     0 2px 8px rgba(0, 0, 0, 0.08);
   cursor: pointer;
-  transition: color 0.2s, background-color 0.2s;
+  transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out),
+    color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
-.jumpBottom:hover {
+/* 悬停与按下沿用其他圆形按钮的加深方式 */
+@media (hover: hover) {
+  .jumpBottom:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.jumpBottom:active {
+  background-color: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
-  background-color: var(--dsw-alias-bg-layer-2);
 }
 
 .jumpBottom svg {
