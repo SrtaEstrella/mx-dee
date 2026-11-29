@@ -26,6 +26,8 @@ type Settings = {
   messageWidth: number
   /** 消息正文与思考内容的字号（px） */
   messageFontSize: number
+  /** 思考结束后自动折叠思考过程 */
+  autoCollapseThinking: boolean
 }
 
 const KEYS = {
@@ -41,6 +43,7 @@ const KEYS = {
   customInstructions: 'chat-demo:custom-instructions',
   messageWidth: 'chat-demo:message-width',
   messageFontSize: 'chat-demo:message-font-size',
+  autoCollapseThinking: 'chat-demo:auto-collapse-thinking',
 } as const
 
 const read = (key: string) => {
@@ -124,7 +127,14 @@ export const useSettings = create<Settings>(() => ({
   customInstructions: read(KEYS.customInstructions) ?? '',
   messageWidth: clampWidth(Number(read(KEYS.messageWidth))),
   messageFontSize: clampFontSize(Number(read(KEYS.messageFontSize))),
+  // 未设置过时默认开启
+  autoCollapseThinking: read(KEYS.autoCollapseThinking) !== 'false',
 }))
+
+export const setAutoCollapseThinking = (autoCollapseThinking: boolean) => {
+  write(KEYS.autoCollapseThinking, String(autoCollapseThinking))
+  useSettings.setState({ autoCollapseThinking })
+}
 
 export const setLocale = (locale: Locale) => {
   write(KEYS.locale, locale)

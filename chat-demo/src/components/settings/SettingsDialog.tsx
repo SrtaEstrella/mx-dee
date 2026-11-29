@@ -21,6 +21,7 @@ import { regionCodes, getRegionName, provinces } from '../../services/location.j
 import { loadAppSettings, saveAppSettings, useAppSettings } from '../../services/appSettings.js'
 import {
   isChineseBrowser,
+  setAutoCollapseThinking,
   setCustomInstructions,
   setLocale,
   setLocation,
@@ -103,6 +104,7 @@ const SettingsContent = () => {
               <GatewaySetting />
               <MessageWidthSetting />
               <MessageFontSizeSetting />
+              <AutoCollapseThinkingSetting />
               <CustomInstructionsSetting />
               <TtsVoiceSetting />
               <LocationSetting />
@@ -389,6 +391,28 @@ const MessageFontSizeSetting = () => {
             label: t(option.label),
           }))}
           onChange={(value) => setMessageFontSize(Number(value))}
+        />
+      }
+    />
+  )
+}
+
+const AutoCollapseThinkingSetting = () => {
+  const t = useTranslate()
+  const enabled = useSettings((state) => state.autoCollapseThinking)
+  return (
+    <SettingCell
+      label={t('settingsAutoCollapseThinking')}
+      status={null}
+      action={
+        <Select
+          ariaLabel={t('settingsAutoCollapseThinking')}
+          value={enabled ? 'on' : 'off'}
+          options={[
+            { value: 'on', label: t('settingsToggleOn') },
+            { value: 'off', label: t('settingsToggleOff') },
+          ]}
+          onChange={(value) => setAutoCollapseThinking(value === 'on')}
         />
       }
     />
