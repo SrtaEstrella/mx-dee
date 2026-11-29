@@ -23,7 +23,7 @@
 .jumpBottom {
   position: absolute;
   right: 32px;
-  bottom: calc(100% + 40px);
+  bottom: calc(100% + 12px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -42,16 +42,16 @@
     color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
-/* 悬停与按下沿用其他圆形按钮的加深方式 */
+/* 悬停与按下：在不透明底色上加深，避免透出下层内容 */
 @media (hover: hover) {
   .jumpBottom:hover {
-    background-color: var(--dsw-alias-interactive-bg-hover);
+    background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, var(--dsw-alias-bg-base));
     color: var(--dsw-alias-label-primary);
   }
 }
 
 .jumpBottom:active {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+  background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 10%, var(--dsw-alias-bg-base));
   color: var(--dsw-alias-label-primary);
 }
 
