@@ -66,6 +66,8 @@ export const en = {
   sessionItemMenuRenameOption: 'Rename',
   duplicateSession: 'Duplicate',
   duplicateSessionSuffix: ' (copy)',
+  branchSession: 'Branch session',
+  branchSessionSuffix: ' (branch)',
   pinSession: 'Pin',
   unpinSession: 'Unpin',
   pinnedSectionTitle: 'Pinned',

@@ -515,27 +515,26 @@ export const renameSession = (id: string, title: string) => {
   }
 }
 
-/** 置顶/取消置顶。会话未打开时只改列表与存储，不加载消息。 */
 /**
- * 复制会话：消息、分支关系与附件都换成新的 id，副本与原会话完全独立。
- * 附件原件一并复制，避免删除任一方时影响另一方。
+ * 从已有会话复制出一份独立副本：只保留传入的消息，id、分支指针与附件原件全部换新。
+ * 指向被剪掉节点的 parentId / selectedChildId 一并清空，副本里不会留下悬空引用。
  */
-export const duplicateSession = async (sessionId: string, titleSuffix = ''): Promise<string | null> => {
-  if (get().importingHistory || deletingSessions.has(sessionId)) {
-    return null
-  }
-  const source = getSession(sessionId) ?? (await db.loadSession(sessionId))
-  if (!source) {
+const cloneSessionSubset = async (
+  kept: Message[],
+  title: string,
+  label: string
+): Promise<string | null> => {
+  if (kept.length === 0) {
     return null
   }
   const idMap = new Map<string, string>()
-  for (const message of source.messages) {
+  for (const message of kept) {
     idMap.set(message.id, createId())
   }
   // 同一附件可能被多条消息引用，按原件 id 只复制一次
   const fileIdMap = new Map<string, string>()
   const copiedFiles: db.StoredFile[] = []
-  for (const message of source.messages) {
+  for (const message of kept) {
     if (message.role !== 'user') continue
     for (const file of message.files) {
       if (fileIdMap.has(file.id)) continue
@@ -548,12 +547,14 @@ export const duplicateSession = async (sessionId: string, titleSuffix = ''): Pro
     }
   }
   const now = Date.now()
-  const messages: Message[] = source.messages.map((message) => {
+  const messages: Message[] = kept.map((message) => {
     const branch = {
       id: idMap.get(message.id) as string,
-      ...(message.parentId ? { parentId: idMap.get(message.parentId) ?? null } : {}),
-      ...(message.selectedChildId
-        ? { selectedChildId: idMap.get(message.selectedChildId) ?? message.selectedChildId }
+      ...(message.parentId
+        ? { parentId: idMap.get(message.parentId) ?? null }
+        : { parentId: null }),
+      ...(message.selectedChildId && idMap.has(message.selectedChildId)
+        ? { selectedChildId: idMap.get(message.selectedChildId) as string }
         : {}),
     }
     if (message.role === 'user') {
@@ -568,19 +569,20 @@ export const duplicateSession = async (sessionId: string, titleSuffix = ''): Pro
     }
     return { ...message, ...branch }
   })
+  const root = kept.find((message) => !message.parentId || !idMap.has(message.parentId))
   const copy: Session = {
     id: createId(),
-    title: source.title ? `${source.title}${titleSuffix}` : '',
+    title,
     createdAt: now,
     updatedAt: now,
     messages,
-    rootMessageId: source.rootMessageId ? idMap.get(source.rootMessageId) ?? null : null,
+    rootMessageId: root ? (idMap.get(root.id) as string) : null,
     pinned: false,
   }
   try {
     await db.saveSession(copy, copiedFiles)
   } catch (error) {
-    db.reportStorageError('duplicate session')(error)
+    db.reportStorageError(label)(error)
     return null
   }
   set((state) => ({
@@ -589,6 +591,64 @@ export const duplicateSession = async (sessionId: string, titleSuffix = ''): Pro
   }))
   touchSession(copy.id)
   return copy.id
+}
+
+/**
+ * 复制会话：消息、分支关系与附件都换成新的 id，副本与原会话完全独立。
+ * 附件原件一并复制，避免删除任一方时影响另一方。
+ */
+export const duplicateSession = async (sessionId: string, titleSuffix = ''): Promise<string | null> => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return null
+  }
+  const source = getSession(sessionId) ?? (await db.loadSession(sessionId))
+  if (!source) {
+    return null
+  }
+  return cloneSessionSubset(
+    source.messages,
+    source.title ? `${source.title}${titleSuffix}` : '',
+    'duplicate session'
+  )
+}
+
+/**
+ * 会话分支：以某条消息为终点复制一份副本。
+ * 副本只保留从根节点到该消息的一条路径，其它分支与该消息之后的节点都不带入。
+ */
+export const branchSession = async (
+  sessionId: string,
+  messageId: string,
+  titleSuffix = ''
+): Promise<string | null> => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return null
+  }
+  const source = getSession(sessionId) ?? (await db.loadSession(sessionId))
+  if (!source) {
+    return null
+  }
+  const byId = new Map(source.messages.map((message) => [message.id, message]))
+  const path: Message[] = []
+  let current = byId.get(messageId)
+  while (current) {
+    path.unshift(current)
+    const parentId = current.parentId
+    current = parentId ? byId.get(parentId) : undefined
+  }
+  if (path.length === 0) {
+    return null
+  }
+  // 路径上相邻两条即父子关系，后续节点由 selectedChildId 串起来
+  const linked = path.map((message, index) => ({
+    ...message,
+    ...(path[index + 1] ? { selectedChildId: path[index + 1].id } : { selectedChildId: undefined }),
+  })) as Message[]
+  return cloneSessionSubset(
+    linked,
+    source.title ? `${source.title}${titleSuffix}` : '',
+    'branch session'
+  )
 }
 
 export const setSessionPinned = (id: string, pinned: boolean) => {

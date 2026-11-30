@@ -62,6 +62,8 @@ export const zh = {
   sessionItemMenuRenameOption: '重命名',
   duplicateSession: '创建副本',
   duplicateSessionSuffix: '（副本）',
+  branchSession: '会话分支',
+  branchSessionSuffix: '（分支）',
   pinSession: '置顶',
   unpinSession: '取消置顶',
   pinnedSectionTitle: '置顶',
