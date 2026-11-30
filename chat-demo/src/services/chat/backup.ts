@@ -1,5 +1,6 @@
 import { formatDate } from '../../utils/format.js'
 import * as db from './db.js'
+import type { ImportProgressCallback } from './history/importArchive.js'
 import { replaceHistory, useChatStore } from './store.js'
 import type { Session } from './types.js'
 
@@ -48,7 +49,7 @@ export const importHistory = (
   file: File,
   mode: 'replace' | 'merge' = 'replace',
   options: { minTurns?: number; recentDays?: number; includeImages?: boolean } = {},
-  onProgress?: (count: number) => void
+  onProgress?: ImportProgressCallback
 ): Promise<number> =>
   enqueueBackup(async () => {
     const { checkArchiveFormat, importArchive } = await import('./history/importArchive.js')

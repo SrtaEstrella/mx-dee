@@ -201,6 +201,7 @@ export const zh = {
   historyImportRecentDaysHint: '天内有活跃的会话，0 表示不限',
   historyImporting: '正在导入…',
   historyImportingCount: '已处理 {count} 个会话',
+  historyImportingProgress: '已处理 {processed} / {total} 个会话',
   historyImportMergeDescription: '只补入本地没有的会话；同一会话已存在时保留本地版本，附件按需补入。',
   historyImportDescription: '导入历史对话默认保留现有会话，只补入缺少的那些；取消勾选则整份替换。支持 DeepSeek 导出的 ZIP 文件。',
   historyImportedOne: '已导入 1 个对话',

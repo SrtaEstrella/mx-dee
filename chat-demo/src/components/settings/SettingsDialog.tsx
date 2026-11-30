@@ -492,9 +492,27 @@ const ImportConfirm = ({
       {busy ? (
         <div className={styles.importProgress} role="status" aria-live="polite">
           <span>{t('historyImporting')}</span>
-          {historyImport.progress > 0 ? (
+          {historyImport.progress?.processed ? (
             <span className={styles.importProgressCount}>
-              {t('historyImportingCount', { count: historyImport.progress })}
+              {t('historyImportingProgress', {
+                processed: historyImport.progress.processed,
+                total: historyImport.progress.total,
+              })}
+            </span>
+          ) : null}
+          {historyImport.progress?.total ? (
+            <span
+              className={styles.importBar}
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={historyImport.progress.total}
+              aria-valuenow={historyImport.progress.processed}
+            >
+              <span
+                style={{
+                  width: `${(historyImport.progress.processed / historyImport.progress.total) * 100}%`,
+                }}
+              />
             </span>
           ) : null}
         </div>
@@ -654,7 +672,7 @@ const useHistoryImport = () => {
   const [includeImages, setIncludeImages] = useState(true)
   const [minTurns, setMinTurns] = useState(0)
   const [recentDays, setRecentDays] = useState(0)
-  const [progress, setProgress] = useState(0)
+  const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null)
   const [status, setStatus] = useState<Status>(null)
   const importing = useRef(false)
 
@@ -664,14 +682,14 @@ const useHistoryImport = () => {
     }
     importing.current = true
     setBusy(true)
-    setProgress(0)
+    setProgress(null)
     setStatus(null)
     try {
       const count = await importHistory(
         file,
         merge ? 'merge' : 'replace',
         { minTurns, recentDays, includeImages },
-        setProgress
+        (processed, total) => setProgress({ processed, total })
       )
       setStatus({ key: count === 1 ? 'historyImportedOne' : 'historyImported', params: { count } })
       showToast({ key: count === 1 ? 'historyImportedOne' : 'historyImported', params: { count } })
@@ -683,7 +701,7 @@ const useHistoryImport = () => {
     } finally {
       importing.current = false
       setBusy(false)
-      setProgress(0)
+      setProgress(null)
     }
   }
 
