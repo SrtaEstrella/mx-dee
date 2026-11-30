@@ -516,6 +516,81 @@ export const renameSession = (id: string, title: string) => {
 }
 
 /** 置顶/取消置顶。会话未打开时只改列表与存储，不加载消息。 */
+/**
+ * 复制会话：消息、分支关系与附件都换成新的 id，副本与原会话完全独立。
+ * 附件原件一并复制，避免删除任一方时影响另一方。
+ */
+export const duplicateSession = async (sessionId: string, titleSuffix = ''): Promise<string | null> => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return null
+  }
+  const source = getSession(sessionId) ?? (await db.loadSession(sessionId))
+  if (!source) {
+    return null
+  }
+  const idMap = new Map<string, string>()
+  for (const message of source.messages) {
+    idMap.set(message.id, createId())
+  }
+  // 同一附件可能被多条消息引用，按原件 id 只复制一次
+  const fileIdMap = new Map<string, string>()
+  const copiedFiles: db.StoredFile[] = []
+  for (const message of source.messages) {
+    if (message.role !== 'user') continue
+    for (const file of message.files) {
+      if (fileIdMap.has(file.id)) continue
+      const nextId = createId()
+      fileIdMap.set(file.id, nextId)
+      const blob = await db.loadFile(file.id).catch(() => undefined)
+      if (blob) {
+        copiedFiles.push({ id: nextId, blob })
+      }
+    }
+  }
+  const now = Date.now()
+  const messages: Message[] = source.messages.map((message) => {
+    const branch = {
+      id: idMap.get(message.id) as string,
+      ...(message.parentId ? { parentId: idMap.get(message.parentId) ?? null } : {}),
+      ...(message.selectedChildId
+        ? { selectedChildId: idMap.get(message.selectedChildId) ?? message.selectedChildId }
+        : {}),
+    }
+    if (message.role === 'user') {
+      return {
+        ...message,
+        ...branch,
+        files: message.files.map((file) => ({
+          ...file,
+          id: fileIdMap.get(file.id) ?? file.id,
+        })),
+      }
+    }
+    return { ...message, ...branch }
+  })
+  const copy: Session = {
+    id: createId(),
+    title: source.title ? `${source.title}${titleSuffix}` : '',
+    createdAt: now,
+    updatedAt: now,
+    messages,
+    rootMessageId: source.rootMessageId ? idMap.get(source.rootMessageId) ?? null : null,
+    pinned: false,
+  }
+  try {
+    await db.saveSession(copy, copiedFiles)
+  } catch (error) {
+    db.reportStorageError('duplicate session')(error)
+    return null
+  }
+  set((state) => ({
+    sessions: sortSessions([...state.sessions, toSessionSummary(copy)]),
+    sessionCache: { ...state.sessionCache, [copy.id]: copy },
+  }))
+  touchSession(copy.id)
+  return copy.id
+}
+
 export const setSessionPinned = (id: string, pinned: boolean) => {
   if (get().importingHistory || deletingSessions.has(id)) {
     return

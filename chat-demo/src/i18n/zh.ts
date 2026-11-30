@@ -60,6 +60,8 @@ export const zh = {
   cancel: '取消',
   delete: '删除',
   sessionItemMenuRenameOption: '重命名',
+  duplicateSession: '创建副本',
+  duplicateSessionSuffix: '（副本）',
   pinSession: '置顶',
   unpinSession: '取消置顶',
   pinnedSectionTitle: '置顶',

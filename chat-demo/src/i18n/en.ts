@@ -64,6 +64,8 @@ export const en = {
   cancel: 'Cancel',
   delete: 'Delete',
   sessionItemMenuRenameOption: 'Rename',
+  duplicateSession: 'Duplicate',
+  duplicateSessionSuffix: ' (copy)',
   pinSession: 'Pin',
   unpinSession: 'Unpin',
   pinnedSectionTitle: 'Pinned',
