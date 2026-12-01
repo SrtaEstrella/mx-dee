@@ -22,7 +22,7 @@ export const MessageTime = ({ createdAt, className }: { createdAt: number; class
   const locale = useSettings((state) => state.locale)
   const full = new Date(createdAt).toLocaleString(locale)
   return (
-    <Tooltip content={full} placement="top">
+    <Tooltip content={full} placement="bottom">
       <time className={className} dateTime={new Date(createdAt).toISOString()}>
         {format(createdAt, locale)}
       </time>
