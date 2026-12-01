@@ -169,8 +169,8 @@ export const AssistantMessage = memo(function AssistantMessage({
               }}
             />
             <UsagePanel message={message} />
+            <MessageTime className={styles.time} createdAt={message.createdAt} />
           </div>
-          <MessageTime className={styles.time} createdAt={message.createdAt} />
           {isLast && canContinueReply(message) ? (
             <Button
               variant="outlined"

@@ -1,4 +1,5 @@
 import { useSettings } from '../../services/settings.js'
+import { Tooltip } from '../base/Tooltip.js'
 
 /** 今天只显示时刻，今年显示月日，跨年显示完整日期 */
 const format = (timestamp: number, locale: string): string => {
@@ -16,13 +17,15 @@ const format = (timestamp: number, locale: string): string => {
   return `${full} ${time}`
 }
 
-/** 消息时间：用户消息在操作按钮左侧，模型消息在右侧 */
+/** 消息时间：用户消息在操作按钮左侧，模型消息在右侧；悬停显示完整日期时间 */
 export const MessageTime = ({ createdAt, className }: { createdAt: number; className?: string }) => {
   const locale = useSettings((state) => state.locale)
   const full = new Date(createdAt).toLocaleString(locale)
   return (
-    <time className={className} dateTime={new Date(createdAt).toISOString()} title={full}>
-      {format(createdAt, locale)}
-    </time>
+    <Tooltip content={full} placement="top">
+      <time className={className} dateTime={new Date(createdAt).toISOString()}>
+        {format(createdAt, locale)}
+      </time>
+    </Tooltip>
   )
 }

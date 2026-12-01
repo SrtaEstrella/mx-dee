@@ -153,4 +153,6 @@
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  cursor: default;
+  user-select: none;
 }
