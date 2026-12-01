@@ -470,6 +470,20 @@ export async function runHybrid({
     cache_read_input_tokens: 0,
   }
 
+  /**
+   * OCGO 的 message_start 常把标准 token 字段留空，只在 opencode.tokens 里给出明细；
+   * 汇总前先按明细补齐，否则整轮用量会一直显示 0。
+   */
+  const usageCounts = (value) => {
+    const tokens = value?.opencode?.tokens
+    return {
+      input: value?.input_tokens || tokens?.input || 0,
+      cacheRead: value?.cache_read_input_tokens || tokens?.cache_read || 0,
+      cacheCreation: value?.cache_creation_input_tokens || 0,
+      output: value?.output_tokens || tokens?.output || 0,
+    }
+  }
+
   // latest_reminder 角色 OCGO 不认，转成系统提示
   const reminders = (body.messages || [])
     .filter((m) => m?.role === 'latest_reminder')
@@ -646,15 +660,17 @@ export async function runHybrid({
     let roundStop = 'end_turn'
     let thinkingIndex = null
     const toolUses = []
+    // 同一轮的输入侧计数可能在 start 或 delta 里出现，取两者中较大的一个再计入总计
+    const roundInput = { input: 0, cacheCreation: 0, cacheRead: 0 }
 
     await readSse(upstream.body, (event) => {
       switch (event.type) {
         case 'message_start': {
-          const u = event.message?.usage
-          if (u) {
-            usage.input_tokens += u.input_tokens || 0
-            usage.cache_creation_input_tokens += u.cache_creation_input_tokens || 0
-            usage.cache_read_input_tokens += u.cache_read_input_tokens || 0
+          if (event.message?.usage) {
+            const counts = usageCounts(event.message.usage)
+            roundInput.input = Math.max(roundInput.input, counts.input)
+            roundInput.cacheCreation = Math.max(roundInput.cacheCreation, counts.cacheCreation)
+            roundInput.cacheRead = Math.max(roundInput.cacheRead, counts.cacheRead)
           }
           break
         }
@@ -704,13 +720,24 @@ export async function runHybrid({
         }
         case 'message_delta': {
           if (event.delta?.stop_reason) roundStop = event.delta.stop_reason
-          if (event.usage) usage.output_tokens += event.usage.output_tokens || 0
+          if (event.usage) {
+            const counts = usageCounts(event.usage)
+            usage.output_tokens += counts.output
+            roundInput.input = Math.max(roundInput.input, counts.input)
+            roundInput.cacheCreation = Math.max(roundInput.cacheCreation, counts.cacheCreation)
+            roundInput.cacheRead = Math.max(roundInput.cacheRead, counts.cacheRead)
+          }
           break
         }
         default:
           break
       }
     })
+
+    // 本轮结束：把输入侧计数并入总计
+    usage.input_tokens += roundInput.input
+    usage.cache_creation_input_tokens += roundInput.cacheCreation
+    usage.cache_read_input_tokens += roundInput.cacheRead
 
     const wantsTools = roundStop === 'tool_use' && toolUses.length > 0
 

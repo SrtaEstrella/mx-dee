@@ -3,6 +3,7 @@ import type {
   FileBlockParam,
   MessageParam,
   MessageStreamEvent,
+  MessageUsage,
   OutputBlockStart,
   TextBlockParam,
 } from '../api/types.js'
@@ -69,6 +70,46 @@ const updateBlock = (
  * 把一个流式事件合并进回复：只追加可识别的内容块，用本次请求的临时索引映射处理增量。
  * 跳过的块不占位；续写直接追加到已有内容之后，message_delta 更新结束原因与累计用量。
  */
+/**
+ * 部分通道标准用量字段留空，只在自带明细里给出 token 数；缺哪项就用明细补哪项。
+ */
+const normalizeUsage = (usage?: MessageUsage): MessageUsage | undefined => {
+  const tokens = usage?.opencode?.tokens
+  if (!usage || !tokens) {
+    return usage
+  }
+  return {
+    ...usage,
+    input_tokens: usage.input_tokens || tokens.input || 0,
+    cache_read_input_tokens: usage.cache_read_input_tokens || tokens.cache_read || 0,
+    output_tokens: usage.output_tokens || tokens.output || 0,
+  }
+}
+
+/**
+ * 合并两段用量：message_start 带输入侧计数，message_delta 只带累计输出。
+ * 直接覆盖会让输入与缓存计数丢失，因此按字段取新值、缺失时保留旧值。
+ */
+const mergeUsage = (previous?: MessageUsage, next?: MessageUsage): MessageUsage | undefined => {
+  const before = normalizeUsage(previous)
+  const after = normalizeUsage(next)
+  if (!before) {
+    return after
+  }
+  if (!after) {
+    return before
+  }
+  return {
+    input_tokens: after.input_tokens || before.input_tokens,
+    cache_creation_input_tokens:
+      after.cache_creation_input_tokens || before.cache_creation_input_tokens,
+    cache_read_input_tokens: after.cache_read_input_tokens || before.cache_read_input_tokens,
+    output_tokens: after.output_tokens || before.output_tokens,
+    server_tool_use: after.server_tool_use ?? before.server_tool_use,
+    opencode: after.opencode ?? before.opencode,
+  }
+}
+
 export const applyEvent = (
   reply: AssistantMessage,
   event: MessageStreamEvent,
@@ -79,7 +120,7 @@ export const applyEvent = (
     reply.status === 'streaming' ? reply : { ...reply, status: 'streaming' }
   switch (event.type) {
     case 'message_start':
-      return { ...next, usage: event.message.usage ?? next.usage }
+      return { ...next, usage: mergeUsage(next.usage, event.message.usage) }
     case 'content_block_start': {
       blockIndexes.delete(event.index)
       const block = toReplyBlock(event.content_block, now)
@@ -129,7 +170,7 @@ export const applyEvent = (
         ...next,
         stopReason: event.delta.stop_reason,
         stopDetails: event.delta.stop_details,
-        usage: event.usage ?? next.usage,
+        usage: mergeUsage(next.usage, event.usage),
       }
     default:
       return next

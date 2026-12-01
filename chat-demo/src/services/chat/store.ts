@@ -1186,6 +1186,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   if (choice?.model) {
     initial.model = choice.model
   }
+  if (choice?.providerId) {
+    initial.providerId = choice.providerId
+  }
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
   let reply = initial
   let frame = 0

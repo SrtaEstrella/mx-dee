@@ -200,6 +200,15 @@ export type MessageUsage = {
   output_tokens: number
   /** 仅当 message_delta 中有对外输出的搜索结果块时出现 */
   server_tool_use?: { web_search_requests: number; tool_search: number }
+  /** 第三方通道附加的计费明细；用于补齐它不填的标准字段 */
+  opencode?: {
+    tokens?: {
+      input?: number
+      output?: number
+      reasoning?: number
+      cache_read?: number
+    }
+  }
 }
 
 /** content_block_start 携带的初始内容块；工具块已是完整内容 */

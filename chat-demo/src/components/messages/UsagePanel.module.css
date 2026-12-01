@@ -1,0 +1,106 @@
+.wrapper {
+  display: flex;
+}
+
+/* 挂在 body 上，位置由按钮当次的位置决定 */
+.panel {
+  position: fixed;
+  z-index: 60;
+  width: 320px;
+  padding: 12px 14px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background-color: var(--dsw-alias-bg-layer-2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.headerIcon {
+  display: flex;
+  color: var(--dsw-alias-label-primary);
+}
+
+.headerTitle {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.headerTotal {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.row dt {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.row dd {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* 来源一行是文本，长模型名允许换行 */
+.source dd {
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+/* 上下文占用：进度条 + 百分比说明 */
+.context {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+
+.contextTrack {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--dsw-alias-border-l2);
+  overflow: hidden;
+}
+
+.contextTrack > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--dsw-alias-brand-primary);
+}
+
+.contextText {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}

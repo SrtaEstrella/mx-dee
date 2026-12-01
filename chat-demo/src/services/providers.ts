@@ -40,6 +40,34 @@ export const fetchProviders = async (): Promise<ProviderInfo[]> => {
   return body.providers ?? []
 }
 
+/** 列表缓存：聊天页偶尔需要显示服务商名称，不必每次都请求网关 */
+let providerCache: ProviderInfo[] | null = null
+let providerRequest: Promise<ProviderInfo[]> | null = null
+
+export const loadProviders = async (): Promise<ProviderInfo[]> => {
+  if (providerCache) {
+    return providerCache
+  }
+  providerRequest ??= fetchProviders()
+    .then((list) => {
+      providerCache = list
+      return list
+    })
+    .catch((error: unknown) => {
+      providerRequest = null
+      throw error
+    })
+  return providerRequest
+}
+
+/** 服务商名称；尚未加载时退回 id，不影响用量明细的其他内容 */
+export const providerLabel = (id: string | undefined, list: ProviderInfo[] | null): string => {
+  if (!id) {
+    return ''
+  }
+  return list?.find((provider) => provider.id === id)?.name ?? id
+}
+
 export const createProvider = async (input: {
   name: string
   platform: ProviderPlatform
