@@ -145,3 +145,12 @@
   gap: 8px;
   margin: 6px 10px 10px;
 }
+
+/* 消息时间：用户消息放在操作按钮左侧 */
+.time {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

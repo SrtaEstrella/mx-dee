@@ -15,6 +15,7 @@ import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { ReadAloudButton } from './ReadAloudButton.js'
 import { UsagePanel } from './UsagePanel.js'
+import { MessageTime } from './MessageTime.js'
 import { CopyButton } from './CopyButton.js'
 import { ReplyArea } from './ReplyArea.js'
 import { useReplyView } from './useReplyView.js'
@@ -169,6 +170,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             />
             <UsagePanel message={message} />
           </div>
+          <MessageTime className={styles.time} createdAt={message.createdAt} />
           {isLast && canContinueReply(message) ? (
             <Button
               variant="outlined"
