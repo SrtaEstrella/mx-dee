@@ -97,7 +97,9 @@ export const UsagePanel = ({ message }: { message: AssistantMessage }) => {
   const cached = usage.cache_read_input_tokens ?? 0
   const output = usage.output_tokens ?? 0
   const total = input + cached + output
-  const hitRate = input + cached > 0 ? (cached / (input + cached)) * 100 : 0
+  // 没有输入侧计数时（旧记录或通道未上报）不算比例，显示占位符
+  const hasInput = input + cached > 0
+  const hitRate = hasInput ? (cached / (input + cached)) * 100 : 0
   // 上下文占用：本轮的输入（含缓存命中）+ 输出已覆盖此前全部对话
   const contextPercent = (total / CONTEXT_WINDOW) * 100
   const source = [providerLabel(message.providerId, providers), message.model]
@@ -106,9 +108,9 @@ export const UsagePanel = ({ message }: { message: AssistantMessage }) => {
 
   const rows: { key: string; label: string; value: string }[] = [
     { key: 'source', label: t('usageProvider'), value: source || '-' },
-    { key: 'hit', label: t('usageCacheHit'), value: `${formatPercent(hitRate)}%` },
-    { key: 'input', label: t('usageUncachedInput'), value: `${count(input)} tok` },
-    { key: 'cached', label: t('usageCacheRead'), value: `${count(cached)} tok` },
+    { key: 'hit', label: t('usageCacheHit'), value: hasInput ? `${formatPercent(hitRate)}%` : '—' },
+    { key: 'input', label: t('usageUncachedInput'), value: hasInput ? `${count(input)} tok` : '—' },
+    { key: 'cached', label: t('usageCacheRead'), value: hasInput ? `${count(cached)} tok` : '—' },
     { key: 'output', label: t('usageOutput'), value: `${count(output)} tok` },
   ]
 
