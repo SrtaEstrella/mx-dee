@@ -16,11 +16,9 @@
 const DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 const TEXT_LIMIT = 200_000
 
-/** PDF 之外能被 OCGO 当作 document 接收的类型只有 PDF */
 /** Office 文档的 MIME 里带 openxmlformats，不能按 xml 当纯文本处理 */
 const OFFICE_MIME = /officedocument|msword|ms-excel|ms-powerpoint|openxmlformats|epub|mobi/i
 
-const isPdfMime = (mime) => /application\/pdf/i.test(mime || '')
 const isImageMime = (mime) => /^image\//.test(mime || '')
 const isTextMime = (mime) => {
   if (OFFICE_MIME.test(mime || '')) return false
@@ -107,6 +105,48 @@ export const createAttachmentStore = ({ maxBytes = DEFAULT_MAX_BYTES } = {}) => 
   }
 }
 
+/** 文档类附件的文字上限：够长又不至于挤爆上下文 */
+const DOC_TEXT_LIMIT = 100_000
+
+/**
+ * 用官方 OCR 把文档转成纯文本，结果缓存在附件条目上，同一附件只解析一次。
+ * 返回 null 表示无法解析（没有官方通道、格式不支持或调用失败）。
+ */
+const ocrDocument = async ({ entry, provider, key, log }) => {
+  if (entry.text !== undefined) {
+    return entry.text
+  }
+  if (!provider || !key || !entry.data) {
+    return null
+  }
+  try {
+    const form = new FormData()
+    form.append('purpose', 'text_recognition')
+    form.append('file', new Blob([entry.data], { type: entry.mime || 'application/octet-stream' }), entry.name)
+    const response = await fetch(`${provider.baseURL.replace(/\/+$/, '')}/v1/tools/ocr`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}` },
+      body: form,
+    })
+    if (!response.ok) {
+      log(`  OCR ${entry.name} 失败：HTTP ${response.status}`)
+      return null
+    }
+    const payload = await response.json()
+    const text = (payload.pages || [])
+      .map((page) => page.text || '')
+      .join('\n\n')
+      .trim()
+      .slice(0, DOC_TEXT_LIMIT)
+    entry.text = text
+    log(`  OCR ${entry.name} → ${text.length} 字，注入上下文`)
+    return text
+  } catch (error) {
+    log(`  OCR ${entry.name} 异常：${error.message}`)
+    return null
+  }
+}
+
 /** 把一个 file 引用换成 OCGO 能消费的块；无法转换时返回 null */
 const convertBlock = (block, entry) => {
   if (isImageMime(entry.mime)) {
@@ -119,11 +159,13 @@ const convertBlock = (block, entry) => {
       },
     }
   }
-  // OCGO 只接受图片块：PDF 等文档块会被上游以 invalid_request_error 拒绝，
-  // 这里返回 null 让调用方整轮回落官方通道。
   if (isTextMime(entry.mime)) {
     const text = Buffer.from(entry.data).toString('utf8').slice(0, TEXT_LIMIT)
     return { type: 'text', text: `【文件：${entry.name}】\n\n${text}` }
+  }
+  // 文档类：OCR 结果以文本块注入，OCGO 就能继续处理这一轮
+  if (entry.text?.trim()) {
+    return { type: 'text', text: `【文件：${entry.name}】\n\n${entry.text}` }
   }
   return null
 }
@@ -132,8 +174,9 @@ const convertBlock = (block, entry) => {
  * 把消息里的 file 引用替换成 OCGO 能消费的块。
  *
  * 返回 { messages, resolved }；resolved 为 false 时调用方应回落到官方整轮处理。
+ * 传入 ocrProvider/ocrKey 时，文档类附件会先走官方 OCR 转成文本再注入。
  */
-export const rewriteAttachments = ({ messages, store, log }) => {
+export const rewriteAttachments = async ({ messages, store, log, ocrProvider, ocrKey }) => {
   const out = []
 
   for (const message of messages) {
@@ -156,13 +199,14 @@ export const rewriteAttachments = ({ messages, store, log }) => {
         return { messages: null, resolved: false }
       }
 
+      // 文档类先解析成文本，图片与纯文本直接转换
+      if (!isImageMime(entry.mime) && !isTextMime(entry.mime) && entry.text === undefined) {
+        await ocrDocument({ entry, provider: ocrProvider, key: ocrKey, log })
+      }
+
       const converted = convertBlock(block, entry)
       if (!converted) {
-        log(
-          isPdfMime(entry.mime)
-            ? `  附件 ${entry.name} 是 PDF，OCGO 不支持文档块，回落官方`
-            : `  附件 ${entry.name} 的类型 OCGO 无法接收，回落官方`
-        )
+        log(`  附件 ${entry.name} 无法转为文本，回落官方`)
         return { messages: null, resolved: false }
       }
       blocks.push(converted)

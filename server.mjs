@@ -591,7 +591,13 @@ async function handleMessages(req, res) {
     officialForHybrid &&
     providerKey(officialForHybrid)
   ) {
-    const rewritten = rewriteAttachments({ messages: body.messages ?? [], store: attachments, log })
+    const rewritten = await rewriteAttachments({
+      messages: body.messages ?? [],
+      store: attachments,
+      log,
+      ocrProvider: officialForHybrid,
+      ocrKey: providerKey(officialForHybrid),
+    })
     if (rewritten.resolved) {
       const tools = toolNames(body)
       const ocgoModels = Array.isArray(provider.models) ? provider.models : []
@@ -648,7 +654,13 @@ async function handleMessages(req, res) {
    * 缓存里没有原件时整轮改由工具通道处理，和混合模式的处理保持一致。
    */
   if (provider.platform === 'ocgo' && Array.isArray(upstreamBody.messages)) {
-    const rewritten = rewriteAttachments({ messages: upstreamBody.messages, store: attachments, log })
+    const rewritten = await rewriteAttachments({
+      messages: upstreamBody.messages,
+      store: attachments,
+      log,
+      ocrProvider: toolsProvider(),
+      ocrKey: providerKey(toolsProvider()),
+    })
     if (rewritten.resolved) {
       upstreamBody.messages = rewritten.messages
     } else {
