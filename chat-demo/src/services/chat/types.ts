@@ -19,6 +19,8 @@ export type FileAttachment = {
   serverId: string | null
   /** 当前 serverId 对应的上传图片已确认符合长边限制。旧记录缺少此字段。 */
   imageSizeChecked?: boolean
+  /** 文档解析出的正文：有值时按文本注入上下文，不必再依赖原件 */
+  text?: string
   name: string
   size: number
   /** 附件类别；导入时沿用归档的 is_image，不由 MIME 识别结果决定。 */

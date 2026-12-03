@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useTranslate } from '../i18n/index.js'
 import { applyLayoutSettings, useSettings } from '../services/settings.js'
 import { ensureGlobalChoice, resolveChoice } from '../services/modelChoice.js'
-import { fetchProviders } from '../services/providers.js'
+import { fetchProviders, loadProviders } from '../services/providers.js'
 import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
 import {
   bindChatPersistence,
@@ -95,6 +95,8 @@ const searchScope = useSessionSearch((state) => state.scope)
 
   // 首次使用时落一个显式服务商，之后每个请求都带 provider，不再依赖网关隐式路由
   useEffect(() => {
+    // 预热服务商列表：发送时需要同步判断通道类型（决定附件是否按文本注入）
+    void loadProviders().catch(() => {})
     if (resolveChoice(null)) {
       return
     }

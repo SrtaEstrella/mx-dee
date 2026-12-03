@@ -109,6 +109,11 @@ function Start-Gateway {
 
   if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Force -Path $logDir | Out-Null }
 
+  # 重定向会清空日志，先把上一轮留一份，便于事后排查
+  if (Test-Path $logOut) {
+    Move-Item -Force $logOut (Join-Path $logDir 'gateway.prev.log') -ErrorAction SilentlyContinue
+  }
+
   Write-LaunchLog "starting $node server.mjs --port $Port"
   Start-Process -FilePath $node `
     -ArgumentList @((Join-Path $root 'server.mjs'), '--port', "$Port") `

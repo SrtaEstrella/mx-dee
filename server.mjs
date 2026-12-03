@@ -32,7 +32,12 @@ import { extname, join, normalize, resolve, sep, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { runHybrid, titleFrom } from './gateway/hybrid.mjs'
-import { createAttachmentStore, parseMultipart, rewriteAttachments } from './gateway/attachments.mjs'
+import {
+  createAttachmentStore,
+  extractDocumentText,
+  parseMultipart,
+  rewriteAttachments,
+} from './gateway/attachments.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -339,7 +344,7 @@ const toolNames = (body) =>
 const attachmentSummary = (body) => {
   let files = 0
   let documents = 0
-  let textChars = 0
+  let injected = 0
   for (const message of body?.messages ?? []) {
     if (!Array.isArray(message?.content)) continue
     for (const block of message.content) {
@@ -347,13 +352,17 @@ const attachmentSummary = (body) => {
         if (block.source?.type === 'file') files += 1
         if (block.type === 'document') documents += 1
       }
-      if (block?.type === 'text') textChars += block.text?.length ?? 0
+      // 注入的附件正文以【文件：…】开头，单独统计，避免和提问文本混在一起
+      if (block?.type === 'text' && block.text?.startsWith('【文件：')) {
+        injected += block.text.length
+      }
     }
   }
-  if (files === 0) return ''
-  const parts = [`files=${files}`]
+  if (files === 0 && injected === 0) return ''
+  const parts = []
+  if (files > 0) parts.push(`files=${files}`)
   if (documents > 0) parts.push(`docs=${documents}`)
-  parts.push(`text=${textChars}字`)
+  if (injected > 0) parts.push(`injected=${injected}字`)
   return ` ${parts.join(' ')}`
 }
 
@@ -760,6 +769,33 @@ async function handleMessages(req, res) {
 }
 
 /**
+ * 文档取文：前端在附件上传后调用一次，把结果存进消息，之后每轮直接从消息里复用，
+ * 不再依赖网关内存缓存和原始文件。
+ */
+async function handleAttachmentText(req, res) {
+  const body = await readBody(req)
+  const parsed = parseMultipart(body, req.headers['content-type'] || '')
+  if (!parsed?.file?.data?.length) {
+    return sendJson(res, 400, { error: { type: 'invalid_request', message: '缺少文件内容' } })
+  }
+  const official = toolsProvider()
+  const result = await extractDocumentText({
+    data: parsed.file.data,
+    mime: parsed.file.mime,
+    name: parsed.file.name,
+    provider: official,
+    key: official ? providerKey(official) : '',
+    log,
+  })
+  if (!result?.text) {
+    return sendJson(res, 422, {
+      error: { type: 'extract_failed', message: '无法解析该文件，请确认格式或改用官方 API 处理' },
+    })
+  }
+  return sendJson(res, 200, { text: result.text, source: result.source })
+}
+
+/**
  * 文件上传：转发给官方 Files API，同时把原始字节缓存下来。
  * 官方不提供下载、解析结果也取不回来，混合模式只能靠这份副本。
  */
@@ -1043,6 +1079,10 @@ const server = createServer(async (req, res) => {
 
     if (pathname.startsWith('/api/v1/tools/')) {
       return await passthroughOfficial(req, res, pathname.slice('/api'.length))
+    }
+
+    if (pathname === '/api/attachments/text' && req.method === 'POST') {
+      return await handleAttachmentText(req, res)
     }
 
     if (pathname === '/api/app-settings' && req.method === 'GET') {

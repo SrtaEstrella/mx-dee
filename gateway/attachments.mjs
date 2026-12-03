@@ -111,37 +111,32 @@ export const createAttachmentStore = ({ maxBytes = DEFAULT_MAX_BYTES } = {}) => 
 const DOC_TEXT_LIMIT = 100_000
 
 /**
- * 用官方 OCR 把文档转成纯文本，结果缓存在附件条目上，同一附件只解析一次。
- * 返回 null 表示无法解析（没有官方通道、格式不支持或调用失败）。
+ * 把文档取成纯文本：先读 PDF 文本层，读不出再调官方 OCR。
+ * 返回 { text, source } 或 null（没有官方通道、格式不支持、调用失败）。
  */
-const ocrDocument = async ({ entry, provider, key, log }) => {
-  if (entry.text !== undefined) {
-    return entry.text
-  }
-  // 文本型 PDF 先读文本层：比 OCR 准确也更省事，读不出内容才走 OCR
-  if (/application\/pdf/i.test(entry.mime || '') && entry.data) {
-    const local = extractPdfText(entry.data)
+export const extractDocumentText = async ({ data, mime, name, provider, key, log }) => {
+  if (/application\/pdf/i.test(mime || '') && data) {
+    const local = extractPdfText(data)
     if (local.length >= 40) {
-      entry.text = local.slice(0, DOC_TEXT_LIMIT)
-      entry.textSource = 'layer'
-      log(`  PDF ${entry.name} 有文本层 → ${entry.text.length} 字`)
-      return entry.text
+      const text = local.slice(0, DOC_TEXT_LIMIT)
+      log(`  PDF ${name} 有文本层 → ${text.length} 字`)
+      return { text, source: 'layer' }
     }
   }
-  if (!provider || !key || !entry.data) {
+  if (!provider || !key || !data) {
     return null
   }
   try {
     const form = new FormData()
     form.append('purpose', 'text_recognition')
-    form.append('file', new Blob([entry.data], { type: entry.mime || 'application/octet-stream' }), entry.name)
+    form.append('file', new Blob([data], { type: mime || 'application/octet-stream' }), name)
     const response = await fetch(`${provider.baseURL.replace(/\/+$/, '')}/v1/tools/ocr`, {
       method: 'POST',
       headers: { authorization: `Bearer ${key}` },
       body: form,
     })
     if (!response.ok) {
-      log(`  OCR ${entry.name} 失败：HTTP ${response.status}`)
+      log(`  OCR ${name} 失败：HTTP ${response.status}`)
       return null
     }
     const payload = await response.json()
@@ -150,13 +145,33 @@ const ocrDocument = async ({ entry, provider, key, log }) => {
       .join('\n\n')
       .trim()
       .slice(0, DOC_TEXT_LIMIT)
-    entry.text = text
-    log(`  OCR ${entry.name} → ${text.length} 字，注入上下文`)
-    return text
+    log(`  OCR ${name} → ${text.length} 字，注入上下文`)
+    return { text, source: 'ocr' }
   } catch (error) {
-    log(`  OCR ${entry.name} 异常：${error.message}`)
+    log(`  OCR ${name} 异常：${error.message}`)
     return null
   }
+}
+
+/** 把 OCR/文本层的结果缓存在附件条目上，同一附件只解析一次 */
+const ocrDocument = async ({ entry, provider, key, log }) => {
+  if (entry.text !== undefined) {
+    return entry.text
+  }
+  const extracted = await extractDocumentText({
+    data: entry.data,
+    mime: entry.mime,
+    name: entry.name,
+    provider,
+    key,
+    log,
+  })
+  if (!extracted) {
+    return null
+  }
+  entry.text = extracted.text
+  entry.textSource = extracted.source
+  return entry.text
 }
 
 /** 把一个 file 引用换成 OCGO 能消费的块；无法转换时返回 null */

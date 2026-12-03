@@ -12,6 +12,8 @@ import {
   useUploads,
 } from '../attachments.js'
 import { resolveChoice } from '../modelChoice.js'
+import { extractAttachmentText, getAttachmentText, setAttachmentText } from '../attachmentText.js'
+import { providerPlatform } from '../providers.js'
 import { useSettings } from '../settings.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
 import * as db from './db.js'
@@ -785,6 +787,8 @@ export const sendMessage = (targetSessionId: string | null) => {
       serverId,
       // 草稿附件已上传成功，每张图片都在上传前检查过长边，超限的已缩小。
       imageSizeChecked: isImage,
+      // 已解析出的文档正文随消息保存，后续轮次直接复用
+      text: getAttachmentText(id),
       name,
       size,
       isImage,
@@ -951,6 +955,51 @@ export const retryUpload = (sessionId: string, messageId: string) => {
 }
 
 type Request = { history: Message[]; question: UserMessage; prefix?: AssistantMessage }
+
+/**
+ * 为文档类附件补齐解析文本，并写回消息。
+ * 有了文本，附件内容就和普通消息一样长期留在上下文里，不再依赖网关缓存或原件。
+ */
+const hydrateAttachmentTexts = async (sessionId: string, request: Request): Promise<void> => {
+  const files = [
+    ...request.question.files,
+    ...getContextRounds(request.history).flatMap(([user]) => user.files),
+  ]
+  const filled = new Map<string, string>()
+  for (const file of files) {
+    if (file.isImage || file.text || getAttachmentText(file.id)) {
+      continue
+    }
+    const blob = await db.loadFile(file.id).catch(() => undefined)
+    if (!blob) {
+      continue
+    }
+    const text = await extractAttachmentText(blob, file.name, file.mimeType)
+    if (!text) {
+      continue
+    }
+    setAttachmentText(file.id, text)
+    filled.set(file.id, text)
+  }
+  if (filled.size === 0) {
+    return
+  }
+  const withText = (file: FileAttachment): FileAttachment =>
+    filled.has(file.id) ? { ...file, text: filled.get(file.id) } : file
+  request.question.files = request.question.files.map(withText)
+  for (const [user] of getContextRounds(request.history)) {
+    user.files = user.files.map(withText)
+  }
+  updateSession(sessionId, (session) => ({
+    ...session,
+    messages: session.messages.map((message) =>
+      message.role === 'user' && message.files.some((file) => filled.has(file.id))
+        ? { ...message, files: message.files.map(withText) }
+        : message
+    ),
+  }))
+  persist(sessionId)
+}
 
 /**
  * 将 serverId 写回所有引用同一附件的消息。传入 null 会清除超限旧图的 ID，触发补传。
@@ -1186,6 +1235,11 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   if (choice?.model) {
     initial.model = choice.model
   }
+  // 第三方通道不认 file_id：先把文档正文补齐，之后按文本注入上下文
+  const inlineAttachmentText = providerPlatform(choice?.providerId) === 'ocgo'
+  if (inlineAttachmentText) {
+    await hydrateAttachmentTexts(sessionId, request)
+  }
   if (choice?.providerId) {
     initial.providerId = choice.providerId
   }
@@ -1219,7 +1273,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           prepared.question,
           prepared.prefix,
           initial.thinking ?? false,
-          latestReminder
+          latestReminder,
+          inlineAttachmentText
         )
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',

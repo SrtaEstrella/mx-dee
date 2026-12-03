@@ -68,6 +68,14 @@ export const providerLabel = (id: string | undefined, list: ProviderInfo[] | nul
   return list?.find((provider) => provider.id === id)?.name ?? id
 }
 
+/** 同步查平台：列表尚未加载时返回 undefined，调用方按未知处理 */
+export const providerPlatform = (id: string | undefined): ProviderPlatform | undefined => {
+  if (!id) {
+    return undefined
+  }
+  return providerCache?.find((provider) => provider.id === id)?.platform
+}
+
 export const createProvider = async (input: {
   name: string
   platform: ProviderPlatform
