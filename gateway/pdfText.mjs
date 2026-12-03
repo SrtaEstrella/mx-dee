@@ -55,30 +55,76 @@ const unescape = (raw) => {
   return out
 }
 
-/** 从一段已解码的内容流里取出文本 */
+/**
+ * 从一段已解码的内容流里取出文本。
+ *
+ * PDF 用 TJ 数组配合字距偏移表示词间距，直接拼接括号串会把整段文字连成一串；
+ * 这里按操作符逐个处理，字距偏移足够大时补空格，换行类操作符补换行。
+ */
 const textOfContent = (content) => {
+  const tokens =
+    content.match(
+      /\((?:[^()\\]|\\.)*\)|\[[^\]]*\]|-?\d+(?:\.\d+)?|Tj|TJ|Td|TD|T\*|ET|'|"/g
+    ) ?? []
   let out = ''
-  // (…)Tj 与 [(…)(…)]TJ：按出现顺序把括号字符串拼起来，遇到换行类操作符补空格
-  const tokens = content.match(/\((?:[^()\\]|\\.)*\)|<[0-9A-Fa-f\s]+>/g) || []
+  let strings = []
+  let array = null
+  const flush = (text, joiner = '') => {
+    if (text) {
+      out += joiner + text
+    }
+  }
   for (const token of tokens) {
-    if (token.startsWith('<')) {
-      const hex = token.slice(1, -1).replace(/\s+/g, '')
-      if (hex.length % 4 === 0) {
-        // UTF-16BE
-        let text = ''
-        for (let i = 0; i < hex.length; i += 4) {
-          text += String.fromCharCode(parseInt(hex.slice(i, i + 4), 16))
-        }
-        if (meaningful(text)) out += text
-      } else if (hex.length % 2 === 0) {
-        let text = ''
-        for (let i = 0; i < hex.length; i += 2) {
-          text += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16))
-        }
-        if (meaningful(text)) out += text
+    if (token.startsWith('(')) {
+      const text = unescape(token.slice(1, -1))
+      if (array) array.push(text)
+      else strings.push(text)
+      continue
+    }
+    if (token.startsWith('[')) {
+      array = []
+      const inner = token.match(/\((?:[^()\\]|\\.)*\)|-?\d+(?:\.\d+)?/g) ?? []
+      for (const item of inner) {
+        array.push(item.startsWith('(') ? unescape(item.slice(1, -1)) : Number(item))
       }
-    } else {
-      out += unescape(token.slice(1, -1))
+      continue
+    }
+    if (/^-?\d/.test(token)) {
+      if (array) array.push(Number(token))
+      continue
+    }
+    switch (token) {
+      case 'Tj':
+        flush(strings.join(''))
+        flush(' ')
+        strings = []
+        break
+      case 'TJ': {
+        const parts = array ?? []
+        parts.forEach((item, index) => {
+          if (typeof item === 'string') {
+            flush(item)
+            return
+          }
+          // 负向字距超过约一个空格宽度时补空格
+          if (item <= -100 && index > 0) flush(' ')
+        })
+        flush(' ')
+        array = null
+        break
+      }
+      case 'Td':
+      case 'TD':
+      case 'T*':
+      case 'ET':
+        flush('\n')
+        break
+      case "'":
+      case '"':
+        flush('\n')
+        break
+      default:
+        break
     }
   }
   return out
@@ -98,6 +144,13 @@ export const extractPdfText = (data) => {
     const end = buffer.indexOf('endstream', dataStart)
     if (end < 0) break
     const slice = buffer.subarray(dataStart, end)
+    // 图片等非内容流解出来是二进制，混进来会把可读字符占比拉低
+    const dictStart = buffer.lastIndexOf('<<', start)
+    const dict = dictStart >= 0 ? buffer.subarray(dictStart, start).toString('latin1') : ''
+    if (/\/Subtype\s*\/Image/.test(dict) || /\/Image/.test(dict)) {
+      offset = end + 'endstream'.length
+      continue
+    }
     let content = null
     try {
       content = inflateSync(slice).toString('latin1')
@@ -106,9 +159,15 @@ export const extractPdfText = (data) => {
       // 只保留看起来像内容流的部分，避免把二进制图片当成文本
       if (/\bTJ\b|\bTj\b/.test(plain)) content = plain
     }
-    if (content) chunks.push(textOfContent(content))
+    if (content) {
+      // 逐条流单独判定：单条流不可信（多为图形指令或编码表）就丢掉，不参与拼接
+      const chunk = textOfContent(content)
+      if (chunk.length >= 20 && meaningful(chunk)) {
+        chunks.push(chunk)
+      }
+    }
     offset = end + 'endstream'.length
   }
   const text = chunks.join('\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
-  return meaningful(text) ? text : ''
+  return text.length >= 40 ? text : ''
 }

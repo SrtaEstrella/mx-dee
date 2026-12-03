@@ -107,8 +107,8 @@ export const createAttachmentStore = ({ maxBytes = DEFAULT_MAX_BYTES } = {}) => 
   }
 }
 
-/** 文档类附件的文字上限：够长又不至于挤爆上下文 */
-const DOC_TEXT_LIMIT = 100_000
+/** 文档类附件的文字上限（约 20 万字符 ≈ 10 万 token） */
+const DOC_TEXT_LIMIT = 200_000
 
 /**
  * 把文档取成纯文本：先读 PDF 文本层，读不出再调官方 OCR。
@@ -119,7 +119,9 @@ export const extractDocumentText = async ({ data, mime, name, provider, key, log
     const local = extractPdfText(data)
     if (local.length >= 40) {
       const text = local.slice(0, DOC_TEXT_LIMIT)
-      log(`  PDF ${name} 有文本层 → ${text.length} 字`)
+      log(
+        `  PDF ${name} 有文本层 → ${text.length} 字${local.length > text.length ? '（已截断）' : ''}`
+      )
       return { text, source: 'layer' }
     }
   }
