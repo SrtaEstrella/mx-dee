@@ -26,6 +26,30 @@ declare module 'mdast' {
 const text = (value: string): Text => ({ type: 'text', value })
 
 /**
+ * 把模型常用的 $…$ 行内公式改写成 TeX 定界符 \(…\)。
+ *
+ * 单美元解析默认关闭（避免「$5 与 $10」这类价格被当成公式），而模型几乎只用 $…$。
+ * 这里只改写"看起来像公式"的片段：含反斜杠命令或 ^ _ { } 之一、且首尾不留空格；
+ * 代码块与行内代码整体跳过，不参与改写。
+ */
+const texifyInlineMath = (input: string): string => {
+  const codes: string[] = []
+  const masked = input
+    // 围栏代码块与行内代码先换成占位符，避免被当作公式
+    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (block) => `\u0000${codes.push(block) - 1}\u0000`)
+    .replace(/`[^`\n]*`/g, (code) => `\u0000${codes.push(code) - 1}\u0000`)
+
+  const converted = masked.replace(/\$([^$\n]{1,400}?)\$/g, (whole, body: string) => {
+    if (/^\s|\s$/.test(body) || !/[\\^_{}]/.test(body)) {
+      return whole
+    }
+    return `\\(${body}\\)`
+  })
+
+  return converted.replace(/\u0000(\d+)\u0000/g, (_, index: string) => codes[Number(index)] ?? '')
+}
+
+/**
  * 解析正文，并把渲染器不单独处理的节点提前换掉，渲染时无需再读原文：
  * - 传入 sources 时，[citation:N] 换成角标节点，找不到来源的直接去掉
  * - disableLink 时链接只保留文字
@@ -35,12 +59,13 @@ export function toMdAst(
   input: string,
   { sources, disableLink }: { sources: Source[] | undefined; disableLink: boolean }
 ): Root {
-  const ast = fromMarkdown(input, {
+  // 改写后的文本与 AST 的 offset 必须来自同一份内容
+  const source = texifyInlineMath(input)
+  const ast = fromMarkdown(source, {
     extensions: [
       // codeIndented 语法导致有前导空格的列表无法正常渲染
       { ...gfm(), disable: { null: ['codeIndented'] } },
-      // 关闭单美元行内公式，避免价格等文本被当作公式；$$...$$ 块级公式不受影响。
-      // 需要行内 $x$ 时改回 true。
+      // 单美元公式仍交给上面的改写处理，这里保持关闭，避免价格被误判
       math({ singleDollarTextMath: false }),
     ],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
@@ -59,7 +84,7 @@ export function toMdAst(
       { ignore: ['linkReference'] }
     )
   }
-  const raw = (node: Nodes) => input.slice(node.position?.start.offset, node.position?.end.offset)
+  const raw = (node: Nodes) => source.slice(node.position?.start.offset, node.position?.end.offset)
   // 先处理子节点，再按需把当前节点换成若干节点
   const simplify = (node: Nodes): Nodes[] => {
     if ('children' in node) {
