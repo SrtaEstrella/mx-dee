@@ -62,6 +62,7 @@ export const zh = {
   sessionItemMenuRenameOption: '重命名',
   duplicateSession: '创建副本',
   duplicateSessionSuffix: '（副本）',
+  exportSessionMarkdown: '导出为 Markdown',
   branchSession: '会话分支',
   usageTitle: '本轮用量',
   usageProvider: '提供方 / 模型',

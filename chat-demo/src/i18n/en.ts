@@ -66,6 +66,7 @@ export const en = {
   sessionItemMenuRenameOption: 'Rename',
   duplicateSession: 'Duplicate',
   duplicateSessionSuffix: ' (copy)',
+  exportSessionMarkdown: 'Export as Markdown',
   branchSession: 'Branch session',
   branchSessionSuffix: ' (branch)',
   usageTitle: 'Turn usage',

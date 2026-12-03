@@ -25,6 +25,7 @@ import {
   prepareDraftMessage,
 } from './drafts.js'
 import { createLatestReminder } from './latestReminder.js'
+import { downloadMarkdown } from './exportMarkdown.js'
 import {
   applyEvent,
   canContinueReply,
@@ -600,6 +601,18 @@ const cloneSessionSubset = async (
  * 复制会话：消息、分支关系与附件都换成新的 id，副本与原会话完全独立。
  * 附件原件一并复制，避免删除任一方时影响另一方。
  */
+/**
+ * 把会话导出为 Markdown 文件：导出当前激活的分支路径，未加载的会话先从库里读。
+ */
+export const exportSessionMarkdown = async (sessionId: string): Promise<boolean> => {
+  const session = getSession(sessionId) ?? (await db.loadSession(sessionId))
+  if (!session) {
+    return false
+  }
+  downloadMarkdown(session)
+  return true
+}
+
 export const duplicateSession = async (sessionId: string, titleSuffix = ''): Promise<string | null> => {
   if (get().importingHistory || deletingSessions.has(sessionId)) {
     return null

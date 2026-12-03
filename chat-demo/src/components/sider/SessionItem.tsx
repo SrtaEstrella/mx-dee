@@ -4,6 +4,7 @@ import { useTranslate } from '../../i18n/index.js'
 import {
   IconCheckOutline16,
   IconCopyOutline16,
+  IconDownloadOutline16,
   IconEditOutline16,
   IconEllipsisOutline16,
   IconMultiSelectOutline16,
@@ -11,7 +12,13 @@ import {
   IconTrashOutline16,
   IconUnpinOutline16,
 } from '../base/icons.js'
-import { duplicateSession, renameSession, selectSession, setSessionPinned } from '../../services/chat/store.js'
+import {
+  duplicateSession,
+  exportSessionMarkdown,
+  renameSession,
+  selectSession,
+  setSessionPinned,
+} from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { IconButton } from '../base/IconButton.js'
 import { Menu } from '../base/Menu.js'
@@ -103,6 +110,12 @@ export const SessionItem = memo(function SessionItem({
                 label: t('duplicateSession'),
                 icon: <IconCopyOutline16 />,
                 onSelect: () => void duplicateSession(session.id, t('duplicateSessionSuffix')),
+              },
+              {
+                key: 'exportMarkdown',
+                label: t('exportSessionMarkdown'),
+                icon: <IconDownloadOutline16 />,
+                onSelect: () => void exportSessionMarkdown(session.id),
               },
               {
                 key: 'multiSelect',
