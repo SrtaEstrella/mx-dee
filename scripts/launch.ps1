@@ -42,6 +42,9 @@ function Write-LaunchLog([string]$Text) {
   } catch { }
 }
 
+# 先记一笔，登录时是否真的被拉起可以事后核对
+Write-LaunchLog "launch.ps1 invoked (port arg: $Port, no-browser: $NoBrowser)"
+
 function Show-Message([string]$Text) {
   Write-LaunchLog "MESSAGE: $Text"
   try {
