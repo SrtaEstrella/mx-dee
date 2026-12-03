@@ -332,6 +332,31 @@ const toolNames = (body) =>
       .filter(Boolean)
   )
 
+/**
+ * 请求里附件的概况：数量与注入文本的大小。
+ * 排查"模型看到的附件内容不全"时，先看这一行能区分是引用原文还是注入了文本。
+ */
+const attachmentSummary = (body) => {
+  let files = 0
+  let documents = 0
+  let textChars = 0
+  for (const message of body?.messages ?? []) {
+    if (!Array.isArray(message?.content)) continue
+    for (const block of message.content) {
+      if (block?.type === 'image' || block?.type === 'document') {
+        if (block.source?.type === 'file') files += 1
+        if (block.type === 'document') documents += 1
+      }
+      if (block?.type === 'text') textChars += block.text?.length ?? 0
+    }
+  }
+  if (files === 0) return ''
+  const parts = [`files=${files}`]
+  if (documents > 0) parts.push(`docs=${documents}`)
+  parts.push(`text=${textChars}字`)
+  return ` ${parts.join(' ')}`
+}
+
 const hasAttachmentBlock = (body) =>
   Array.isArray(body?.messages) &&
   body.messages.some(
@@ -695,7 +720,7 @@ async function handleMessages(req, res) {
   log(
     `[messages] → ${provider.name}(${provider.platform}) model=${upstreamBody.model} msgs=${
       Array.isArray(upstreamBody.messages) ? upstreamBody.messages.length : 0
-    } | ${reasons.join(' / ')}`
+    }${attachmentSummary(upstreamBody)} | ${reasons.join(' / ')}`
   )
 
   let upstreamRes
