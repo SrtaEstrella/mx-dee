@@ -29,7 +29,8 @@ const text = (value: string): Text => ({ type: 'text', value })
  * 把模型常用的 $…$ 行内公式改写成 TeX 定界符 \(…\)。
  *
  * 单美元解析默认关闭（避免「$5 与 $10」这类价格被当成公式），而模型几乎只用 $…$。
- * 这里只改写"看起来像公式"的片段：含反斜杠命令或 ^ _ { } 之一、且首尾不留空格；
+ * 只改写"像公式"的片段：无空白，且要么含反斜杠命令或 ^ _ { }，要么是 x / r / X_c
+ * 这类含字母的单个记号；纯数字与货币写法（如 $100-$200）保持原样。
  * 代码块与行内代码整体跳过，不参与改写。
  */
 const texifyInlineMath = (input: string): string => {
@@ -40,10 +41,13 @@ const texifyInlineMath = (input: string): string => {
     .replace(/`[^`\n]*`/g, (code) => `\u0000${codes.push(code) - 1}\u0000`)
 
   const converted = masked.replace(/\$([^$\n]{1,400}?)\$/g, (whole, body: string) => {
-    if (/^\s|\s$/.test(body) || !/[\\^_{}]/.test(body)) {
+    if (!body.trim()) {
       return whole
     }
-    return `\\(${body}\\)`
+    // 带 LaTeX 命令或上下标的，即使中间有空格也是公式；单个记号则要求不含空白
+    const latexLike = /[\\^_{}]/.test(body)
+    const singleSymbol = !/\s/.test(body) && /[A-Za-z]/.test(body) && body.length <= 40
+    return latexLike || singleSymbol ? `\\(${body}\\)` : whole
   })
 
   return converted.replace(/\u0000(\d+)\u0000/g, (_, index: string) => codes[Number(index)] ?? '')
