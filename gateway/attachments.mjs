@@ -13,6 +13,8 @@
  * 缓存只存在于进程内存，重启后失效；失效时同样回落官方。
  */
 
+import { extractPdfText } from './pdfText.mjs'
+
 const DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 const TEXT_LIMIT = 200_000
 
@@ -115,6 +117,16 @@ const DOC_TEXT_LIMIT = 100_000
 const ocrDocument = async ({ entry, provider, key, log }) => {
   if (entry.text !== undefined) {
     return entry.text
+  }
+  // 文本型 PDF 先读文本层：比 OCR 准确也更省事，读不出内容才走 OCR
+  if (/application\/pdf/i.test(entry.mime || '') && entry.data) {
+    const local = extractPdfText(entry.data)
+    if (local.length >= 40) {
+      entry.text = local.slice(0, DOC_TEXT_LIMIT)
+      entry.textSource = 'layer'
+      log(`  PDF ${entry.name} 有文本层 → ${entry.text.length} 字`)
+      return entry.text
+    }
   }
   if (!provider || !key || !entry.data) {
     return null
