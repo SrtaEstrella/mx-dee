@@ -640,9 +640,32 @@ async function handleMessages(req, res) {
     ]
   }
 
-  const key = providerKey(provider)
+  let key = providerKey(provider)
   const upstreamBody = { ...body }
   if (provider.platform === 'ocgo') stripForOcgo(body, upstreamBody)
+  /**
+   * OCGO 不接受 file 引用（历史里带附件时同样会命中），必须换成它可消费的块。
+   * 缓存里没有原件时整轮改由工具通道处理，和混合模式的处理保持一致。
+   */
+  if (provider.platform === 'ocgo' && Array.isArray(upstreamBody.messages)) {
+    const rewritten = rewriteAttachments({ messages: upstreamBody.messages, store: attachments, log })
+    if (rewritten.resolved) {
+      upstreamBody.messages = rewritten.messages
+    } else {
+      const tools = toolsProvider()
+      if (!tools || !providerKey(tools)) {
+        return sendJson(res, 400, {
+          error: {
+            type: 'attachment_needs_official',
+            message: '当前没有可用的 DeepSeek API，无法解析该附件',
+          },
+        })
+      }
+      provider = tools
+      key = providerKey(provider)
+      reasons = ['附件无法在 OCGO 处理，改由 DeepSeek API 整轮处理', ...reasons]
+    }
+  }
   if (degradeTools) {
     delete upstreamBody.tools
     delete upstreamBody.title

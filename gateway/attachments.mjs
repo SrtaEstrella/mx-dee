@@ -119,16 +119,8 @@ const convertBlock = (block, entry) => {
       },
     }
   }
-  if (isPdfMime(entry.mime)) {
-    return {
-      type: 'document',
-      source: {
-        type: 'base64',
-        media_type: 'application/pdf',
-        data: Buffer.from(entry.data).toString('base64'),
-      },
-    }
-  }
+  // OCGO 只接受图片块：PDF 等文档块会被上游以 invalid_request_error 拒绝，
+  // 这里返回 null 让调用方整轮回落官方通道。
   if (isTextMime(entry.mime)) {
     const text = Buffer.from(entry.data).toString('utf8').slice(0, TEXT_LIMIT)
     return { type: 'text', text: `【文件：${entry.name}】\n\n${text}` }
@@ -166,7 +158,11 @@ export const rewriteAttachments = ({ messages, store, log }) => {
 
       const converted = convertBlock(block, entry)
       if (!converted) {
-        log(`  附件 ${entry.name} 的类型 OCGO 无法接收，回落官方`)
+        log(
+          isPdfMime(entry.mime)
+            ? `  附件 ${entry.name} 是 PDF，OCGO 不支持文档块，回落官方`
+            : `  附件 ${entry.name} 的类型 OCGO 无法接收，回落官方`
+        )
         return { messages: null, resolved: false }
       }
       blocks.push(converted)
