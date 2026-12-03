@@ -1246,10 +1246,17 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   set((state) => ({ streaming: { ...state.streaming, [sessionId]: controller } }))
   let reply = initial
   let frame = 0
+  /** 流式过程中定期落盘：页面崩溃或刷新时已生成的内容不会整段丢掉 */
+  let lastPersist = 0
   const flush = () => {
     cancelAnimationFrame(frame)
     frame = 0
     updateReply(sessionId, reply)
+    const now = Date.now()
+    if (now - lastPersist > 1500) {
+      lastPersist = now
+      persist(sessionId)
+    }
   }
   streamFlushes.set(sessionId, flush)
 
