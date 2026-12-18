@@ -162,6 +162,9 @@ function Start-Gateway {
   if (Test-Path $logOut) {
     Move-Item -Force $logOut (Join-Path $logDir 'gateway.prev.log') -ErrorAction SilentlyContinue
   }
+  if (Test-Path $logErr) {
+    Move-Item -Force $logErr (Join-Path $logDir 'gateway.prev.err.log') -ErrorAction SilentlyContinue
+  }
 
   Write-LaunchLog "starting $node server.mjs --port $Port"
   Start-Process -FilePath $node `
