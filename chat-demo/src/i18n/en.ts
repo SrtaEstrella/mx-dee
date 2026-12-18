@@ -67,6 +67,8 @@ export const en = {
   duplicateSession: 'Duplicate',
   duplicateSessionSuffix: ' (copy)',
   exportSessionMarkdown: 'Export as Markdown',
+  expandMessage: 'Expand message',
+  collapseMessage: 'Collapse message',
   branchSession: 'Branch session',
   branchSessionSuffix: ' (branch)',
   usageTitle: 'Turn usage',

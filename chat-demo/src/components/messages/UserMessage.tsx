@@ -2,7 +2,12 @@ import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
-import { IconCloseFill14, IconEditOutline16, IconPaperclipOutline16 } from '../base/icons.js'
+import {
+  IconChevronDownOutline14,
+  IconCloseFill14,
+  IconEditOutline16,
+  IconPaperclipOutline16,
+} from '../base/icons.js'
 import {
   ACCEPT,
   cancelUpload,
@@ -64,8 +69,31 @@ export const UserMessage = memo(function UserMessage({
   const uploadsRef = useRef(new Map<string, Promise<string>>())
   /** 新增附件的本地原件：发送前用于缩略图预览，发送时写入 IndexedDB */
   const originalsRef = useRef(new Map<string, File>())
+  /** 长消息折叠：默认收起，超过 10 行才显示折叠按钮 */
+  const [expanded, setExpanded] = useState(false)
+  const [isLong, setIsLong] = useState(false)
+  const bubbleTextRef = useRef<HTMLDivElement>(null)
   const isMobile = useIsMobile()
   const canSend = !busy && !sending && (draft.trim() !== '' || files.length > 0)
+
+  useLayoutEffect(() => {
+    const el = bubbleTextRef.current
+    if (!el) {
+      return
+    }
+    const measure = () => {
+      const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 24
+      setIsLong(el.scrollHeight > lineHeight * 10 + 1)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [message.content, editing])
 
   /** 新增附件：整批校验通过后加入编辑态并立即上传 */
   const addFiles = (incoming: File[]) => {
@@ -269,7 +297,30 @@ export const UserMessage = memo(function UserMessage({
         </div>
       ) : (
         <>
-          {message.content ? <div className={styles.bubble}>{message.content}</div> : null}
+          {message.content ? (
+            <div className={clsx(styles.bubble, isLong && styles.bubbleWithToggle)}>
+              <div
+                ref={bubbleTextRef}
+                className={clsx(
+                  styles.bubbleText,
+                  isLong && !expanded && styles.bubbleTextCollapsed
+                )}
+              >
+                {message.content}
+              </div>
+              {isLong ? (
+                <button
+                  type="button"
+                  className={styles.bubbleToggle}
+                  aria-label={expanded ? t('collapseMessage') : t('expandMessage')}
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded((value) => !value)}
+                >
+                  <IconChevronDownOutline14 />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           <div className={styles.bottom}>
             <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
               <MessageTime className={styles.time} createdAt={message.createdAt} />

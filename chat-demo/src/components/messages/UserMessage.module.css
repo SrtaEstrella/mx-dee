@@ -156,3 +156,48 @@
   cursor: default;
   user-select: none;
 }
+
+/* 长消息：默认收起至 10 行，右下角按钮展开 / 折叠 */
+.bubbleWithToggle {
+  position: relative;
+  padding-bottom: 38px;
+}
+
+.bubbleText {
+  display: block;
+}
+
+.bubbleTextCollapsed {
+  max-height: 240px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
+}
+
+.bubbleToggle {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 50%;
+  background-color: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.bubbleToggle:hover {
+  background-color: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.bubbleToggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
