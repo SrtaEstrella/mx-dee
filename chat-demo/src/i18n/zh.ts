@@ -21,6 +21,7 @@ export const zh = {
   apiProvidersEmpty: '还没有 API，先添加一个',
   apiProvidersLoadFailed: '读取 API 列表失败，请确认网关在运行',
   apiProvidersModelCount: '{count} 个模型',
+  apiProvidersMetaSeparator: '，',
   apiProvidersKeyReady: '密钥已配置',
   apiProvidersKeyMissing: '缺少密钥',
   apiProvidersToolsChannel: '工具通道',

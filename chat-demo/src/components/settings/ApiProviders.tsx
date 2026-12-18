@@ -153,13 +153,13 @@ const ProviderCard = ({
 
       <div className={styles.cardMeta}>
         {t('apiProvidersModelCount', { count: provider.models.length })}
-        {' · '}
+        {t('apiProvidersMetaSeparator')}
         {provider.hasKey ? t('apiProvidersKeyReady') : t('apiProvidersKeyMissing')}
       </div>
 
       {provider.models.length > 0 ? (
         <div className={styles.models} title={provider.models.join(', ')}>
-          {provider.models.join(' · ')}
+          {provider.models.join(', ')}
         </div>
       ) : null}
 

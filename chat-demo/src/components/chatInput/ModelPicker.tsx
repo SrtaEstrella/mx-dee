@@ -148,7 +148,7 @@ export const ModelPicker = () => {
             <div key={p.id}>
               <div className={styles.groupLabel}>
                 {p.name}
-                {p.toolsChannel ? ` · ${t('apiProvidersToolsChannel')}` : ''}
+                {p.toolsChannel ? ` (${t('apiProvidersToolsChannel')})` : ''}
               </div>
               {(p.models.length > 0 ? p.models : [p.defaultModel]).filter(Boolean).map((model) => (
                 <button

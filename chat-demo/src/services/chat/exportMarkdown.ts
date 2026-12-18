@@ -68,7 +68,7 @@ export const sessionToMarkdown = (session: Session): string => {
     if (message.role === 'user') {
       turn += 1
       const body = userSection(message)
-      lines.push(`## ${turn}. 提问 · ${formatTime(message.createdAt)}`)
+      lines.push(`## ${turn}. 提问（${formatTime(message.createdAt)}）`)
       if (body) {
         lines.push(body)
       }
@@ -78,8 +78,8 @@ export const sessionToMarkdown = (session: Session): string => {
     if (!text) {
       continue
     }
-    const model = message.model ? ` · ${message.model}` : ''
-    lines.push(`## 回答 · ${formatTime(message.createdAt)}${model}`)
+    const model = message.model ? `，${message.model}` : ''
+    lines.push(`## 回答（${formatTime(message.createdAt)}${model}）`)
     lines.push(text)
   }
 

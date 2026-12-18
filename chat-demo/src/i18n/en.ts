@@ -23,6 +23,7 @@ export const en = {
   apiProvidersEmpty: 'No API yet. Add one first.',
   apiProvidersLoadFailed: 'Failed to load the API list. Is the gateway running?',
   apiProvidersModelCount: '{count} models',
+  apiProvidersMetaSeparator: ', ',
   apiProvidersKeyReady: 'key configured',
   apiProvidersKeyMissing: 'key missing',
   apiProvidersToolsChannel: 'tools channel',

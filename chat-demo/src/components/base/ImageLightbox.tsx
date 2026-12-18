@@ -103,7 +103,7 @@ export const ImageLightbox = ({
       ) : null}
       <div className={styles.caption}>
         {current.name}
-        {multiple ? ` · ${index + 1}/${images.length}` : null}
+        {multiple ? ` (${index + 1}/${images.length})` : null}
       </div>
       <button
         ref={closeRef}
