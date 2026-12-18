@@ -162,12 +162,12 @@ export const IconCloseOutline16 = () => (
 /** 会话分支：两个分支节点汇入一个终点节点 */
 export const IconBranchOutline16 = () => (
   <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <circle cx="12.1" cy="4.2" r="1.6" stroke="currentColor" strokeWidth="1.2" />
-    <circle cx="12.1" cy="11.8" r="1.6" stroke="currentColor" strokeWidth="1.2" />
+    <circle cx="12.8" cy="3.5" r="1.9" stroke="currentColor" strokeWidth="1.25" />
+    <circle cx="12.8" cy="12.5" r="1.9" stroke="currentColor" strokeWidth="1.25" />
     <path
-      d="M2.5 8H6.4L10.77 5.09M6.4 8l4.37 2.91"
+      d="M1.1 8H6.2L11.23 4.57M6.2 8l5.03 3.43"
       stroke="currentColor"
-      strokeWidth="1.2"
+      strokeWidth="1.25"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
