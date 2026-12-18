@@ -1,4 +1,4 @@
-' Mx. Dee 静默启动器：不弹控制台窗口，交给 launch.ps1 完成启动与打开浏览器。
+' Mx. Dee 静默启动器：不弹控制台窗口，只在后台启动网关；界面由开始菜单里的 Edge 应用打开。
 Option Explicit
 
 Dim fso, shell, scriptDir, q, command, rc

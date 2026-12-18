@@ -110,13 +110,13 @@ MSYS_NO_PATHCONV=1 DS_CHAT_API_ORIGIN=/api bash scripts/build.sh
 
 ### 启动
 
-Windows 环境可双击 `scripts\MxDee.vbs`：在后台启动网关，待健康检查通过后以应用窗口打开界面。
+Windows 环境可双击 `scripts\MxDee.vbs`：在后台静默启动网关，不弹出窗口；界面通过开始菜单里安装的 Edge 应用打开。
 
 其他入口：
 
 | 脚本 | 说明 |
 | --- | --- |
-| `scripts\launch.ps1` | 后台启动网关并打开界面；`-NoBrowser` 仅启动，`-Port` 覆盖端口 |
+| `scripts\launch.ps1` | 后台启动网关，不打开窗口；`-Open` 额外聚焦或打开应用窗口，`-Port` 覆盖端口 |
 | `scripts\start.ps1` | 前台运行网关，从用户环境变量注入密钥 |
 | `scripts\start.sh` | 同上，适用于 Git Bash / WSL |
 | `scripts\stop.ps1` | 停止网关（仅结束命令行包含 `server.mjs` 的进程） |

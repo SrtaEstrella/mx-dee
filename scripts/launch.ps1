@@ -1,16 +1,18 @@
-# Launch Mx. Dee: start the gateway in the background (if not already running),
-# then open it in the browser. Started by MxDee.vbs, which hides the console.
+# Launch Mx. Dee: start the gateway in the background (if not already running).
+# No window is opened by default; use the installed Edge app from the Start menu.
+# Pass -Open to focus an existing app window or open one when none exists.
+# Started by MxDee.vbs, which hides the console.
 #
 # ASCII only: Windows PowerShell parses .ps1 files without a UTF-8 BOM as ANSI.
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\launch.ps1
 #   powershell ... -File scripts\launch.ps1 -Port 8317
-#   powershell ... -File scripts\launch.ps1 -NoBrowser     # start only
+#   powershell ... -File scripts\launch.ps1 -Open
 
 param(
   [int]$Port = 0,
-  [switch]$NoBrowser
+  [switch]$Open
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,7 +45,7 @@ function Write-LaunchLog([string]$Text) {
 }
 
 # 先记一笔，登录时是否真的被拉起可以事后核对
-Write-LaunchLog "launch.ps1 invoked (port arg: $Port, no-browser: $NoBrowser)"
+Write-LaunchLog "launch.ps1 invoked (port arg: $Port, open: $Open)"
 
 function Show-Message([string]$Text) {
   Write-LaunchLog "MESSAGE: $Text"
@@ -185,7 +187,7 @@ function Start-Gateway {
 
 try {
   if (Start-Gateway) {
-    if (-not $NoBrowser) { Open-Client }
+    if ($Open) { Open-Client }
     exit 0
   }
   exit 1
