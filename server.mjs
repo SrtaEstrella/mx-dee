@@ -735,6 +735,12 @@ async function handleMessages(req, res) {
   const wantsTitle = CFG.titleStrategy === 'first-turn-official' && !!body.title?.enabled
   let titleViaFlash = false
   if (provider.platform === 'official' && upstreamBody.model === 'deepseek-v4-pro') {
+    // v4-pro 也不接受 latest_reminder 角色；这是每轮前端都会带的元信息，直接去掉
+    if (Array.isArray(upstreamBody.messages)) {
+      upstreamBody.messages = upstreamBody.messages.filter(
+        (message) => message?.role !== 'latest_reminder'
+      )
+    }
     const neededTool = forcedReasons.some(
       (reason) => reason === '智能搜索' || reason === '读取链接' || reason === '附件'
     )
