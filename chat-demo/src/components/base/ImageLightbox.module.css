@@ -5,9 +5,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 48px 40px;
+  padding: 100px clamp(28px, 6vw, 120px) 64px;
   box-sizing: border-box;
-  background-color: rgba(0, 0, 0, 0.78);
+  background-color: rgba(0, 0, 0, 0.8);
   cursor: zoom-out;
 }
 
@@ -22,11 +22,26 @@
   user-select: none;
 }
 
+.loading {
+  width: 32px;
+  height: 32px;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .caption {
   position: absolute;
-  bottom: 14px;
+  bottom: 16px;
   left: 50%;
-  max-width: calc(100vw - 120px);
+  max-width: calc(100vw - 140px);
   padding: 4px 12px;
   overflow: hidden;
   border-radius: 12px;
@@ -40,9 +55,10 @@
   pointer-events: none;
 }
 
+/* PWA 的窗口控件覆盖在顶部：预留 titlebar 高度，避免关闭按钮与其重叠 */
 .close {
   position: absolute;
-  top: 14px;
+  top: max(72px, calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px) + 16px));
   right: 16px;
   display: flex;
   align-items: center;
@@ -60,4 +76,38 @@
 
 .close:hover {
   background-color: rgba(0, 0, 0, 0.72);
+}
+
+.nav {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background-color: rgba(0, 0, 0, 0.48);
+  color: #fff;
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background-color 0.2s;
+}
+
+.nav:hover {
+  background-color: rgba(0, 0, 0, 0.72);
+}
+
+.prev {
+  left: clamp(10px, 2vw, 28px);
+}
+
+.prev svg {
+  transform: rotate(180deg);
+}
+
+.next {
+  right: clamp(10px, 2vw, 28px);
 }

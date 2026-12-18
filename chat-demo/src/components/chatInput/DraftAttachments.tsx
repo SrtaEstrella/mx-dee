@@ -1,11 +1,11 @@
 import clsx from 'clsx'
 import { memo, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
-import { useUploads, type UploadTask } from '../../services/attachments.js'
+import { isImage, resolveMimeType, useUploads, type UploadTask } from '../../services/attachments.js'
 import type { DraftAttachment } from '../../services/chat/drafts.js'
 import { IconCloseFill14, IconRefreshOutline16 } from '../base/icons.js'
 import { Tooltip } from '../base/Tooltip.js'
-import { ImageLightbox } from '../base/ImageLightbox.js'
+import { ImageLightbox, type ImagePreviewItem } from '../base/ImageLightbox.js'
 import { FileCard } from '../files/FileCard.js'
 import { useFileView } from '../files/useFileView.js'
 import styles from './ChatInput.module.css'
@@ -25,12 +25,17 @@ export const DraftAttachments = memo(function DraftAttachments({
   if (items.length === 0) {
     return null
   }
+  // 草稿里的图片共用一套图集，预览时可以左右切换
+  const gallery: ImagePreviewItem[] = items
+    .filter((item) => isImage(resolveMimeType(item.file)))
+    .map((item) => ({ key: item.id, name: item.file.name, source: item.file }))
   return (
     <div className={styles.attachments}>
       {items.map((item) => (
         <AttachmentItem
           key={item.id}
           item={item}
+          gallery={gallery}
           onRetry={() => onRetry(item.id)}
           onRemove={() => onRemove(item.id)}
         />
@@ -44,14 +49,17 @@ const AttachmentItem = ({
   item,
   onRetry,
   onRemove,
+  gallery,
 }: {
   item: DraftAttachment
   onRetry: () => void
   onRemove: () => void
+  gallery: ImagePreviewItem[]
 }) => {
   const t = useTranslate()
   const { image, url, link } = useFileView(item.file, item.file.name)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const previewIndex = Math.max(0, gallery.findIndex((preview) => preview.key === item.id))
   const task = useUploads((state) => state.tasks[item.id] ?? UPLOADING)
   const status = task.status
   const error = task.status === 'error' ? t(task.error.key, task.error.params) : undefined
@@ -77,8 +85,12 @@ const AttachmentItem = ({
           >
             {preview}
           </button>
-          {previewOpen ? (
-            <ImageLightbox url={url} name={item.file.name} onClose={() => setPreviewOpen(false)} />
+          {previewOpen && gallery.length > 0 ? (
+            <ImageLightbox
+              images={gallery}
+              initialIndex={previewIndex}
+              onClose={() => setPreviewOpen(false)}
+            />
           ) : null}
         </>
       ) : (

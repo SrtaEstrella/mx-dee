@@ -70,6 +70,8 @@ export const en = {
   expandMessage: 'Expand message',
   collapseMessage: 'Collapse message',
   imagePreview: 'Image preview',
+  previousImage: 'Previous image',
+  nextImage: 'Next image',
   branchSession: 'Branch session',
   branchSessionSuffix: ' (branch)',
   usageTitle: 'Turn usage',

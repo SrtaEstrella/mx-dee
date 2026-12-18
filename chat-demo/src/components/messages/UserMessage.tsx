@@ -202,6 +202,15 @@ export const UserMessage = memo(function UserMessage({
     setEditing(true)
   }
 
+  // 同一组附件里的图片组成图集，预览时可以左右切换
+  const imageGallery = files
+    .filter((file) => isImage(getFileViewType(file.name)))
+    .map((file) => ({
+      key: file.id,
+      name: file.name,
+      source: originalsRef.current.get(file.id) ?? file.id,
+    }))
+
   return (
     <div className={clsx(styles.container, isFirst && styles.isFirst)} data-message-id={message.id}>
       {!editing && message.files.length > 0 ? (
@@ -216,6 +225,7 @@ export const UserMessage = memo(function UserMessage({
             <MessageFile
               key={file.id}
               file={file}
+              gallery={imageGallery}
               onRetry={retryUploadId ? () => retryUpload(sessionId, retryUploadId) : null}
             />
           ))}
@@ -227,7 +237,12 @@ export const UserMessage = memo(function UserMessage({
             <div className={styles.editFiles}>
               {files.map((file) => (
                 <div key={file.id} className={styles.editFile}>
-                  <MessageFile file={file} onRetry={null} source={originalsRef.current.get(file.id)} />
+                  <MessageFile
+                    file={file}
+                    gallery={imageGallery}
+                    onRetry={null}
+                    source={originalsRef.current.get(file.id)}
+                  />
                   <button
                     type="button"
                     className={styles.editFileRemove}

@@ -66,6 +66,8 @@ export const zh = {
   expandMessage: '展开消息',
   collapseMessage: '折叠消息',
   imagePreview: '图片预览',
+  previousImage: '上一张图片',
+  nextImage: '下一张图片',
   branchSession: '会话分支',
   usageTitle: '本轮用量',
   usageProvider: '提供方',

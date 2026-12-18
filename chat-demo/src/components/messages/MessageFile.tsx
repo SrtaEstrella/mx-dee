@@ -5,7 +5,7 @@ import { useUploads } from '../../services/attachments.js'
 import type { FileAttachment } from '../../services/chat/types.js'
 import { IconPhotoErrorFill20, IconRefreshOutline16 } from '../base/icons.js'
 import { Tooltip } from '../base/Tooltip.js'
-import { ImageLightbox } from '../base/ImageLightbox.js'
+import { ImageLightbox, type ImagePreviewItem } from '../base/ImageLightbox.js'
 import { FileCard } from '../files/FileCard.js'
 import { useFileView } from '../files/useFileView.js'
 import styles from './MessageFile.module.css'
@@ -30,17 +30,28 @@ export const MessageFile = ({
   file,
   onRetry,
   source,
+  gallery,
 }: {
   file: FileAttachment
   /** 本条消息补传失败且可重试时提供 */
   onRetry: (() => void) | null
   /** 尚未写入 IndexedDB 的本地原件（编辑态新增的附件），直接用它生成预览 */
   source?: File
+  /** 同一条消息里的全部图片，用于预览时左右切换 */
+  gallery?: ImagePreviewItem[]
 }) => {
   const t = useTranslate()
   const { image, url, link } = useFileView(source ?? file.id, file.name)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const previewImages =
+    gallery && gallery.length > 0
+      ? gallery
+      : [{ key: file.id, name: file.name, source: source ?? file.id }]
+  const previewIndex = Math.max(
+    0,
+    previewImages.findIndex((item) => item.key === file.id)
+  )
   const upload = useUploadState(file)
   const uploading = upload?.status === 'uploading'
   const failed = upload?.status === 'error'
@@ -130,7 +141,11 @@ export const MessageFile = ({
           {preview}
         </button>
         {previewOpen ? (
-          <ImageLightbox url={url} name={file.name} onClose={() => setPreviewOpen(false)} />
+          <ImageLightbox
+            images={previewImages}
+            initialIndex={previewIndex}
+            onClose={() => setPreviewOpen(false)}
+          />
         ) : null}
       </>
     ) : (
