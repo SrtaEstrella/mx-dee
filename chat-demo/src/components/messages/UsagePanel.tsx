@@ -102,16 +102,17 @@ export const UsagePanel = ({ message }: { message: AssistantMessage }) => {
   const hitRate = hasInput ? (cached / (input + cached)) * 100 : 0
   // 上下文占用：本轮的输入（含缓存命中）+ 输出已覆盖此前全部对话
   const contextPercent = (total / CONTEXT_WINDOW) * 100
-  const source = [providerLabel(message.providerId, providers), message.model]
-    .filter(Boolean)
-    .join(' / ')
+  const provider = providerLabel(message.providerId, providers) || '-'
+  const model = message.model || '-'
+  const unit = t('usageTokenUnit')
 
   const rows: { key: string; label: string; value: string }[] = [
-    { key: 'source', label: t('usageProvider'), value: source || '-' },
+    { key: 'provider', label: t('usageProvider'), value: provider },
+    { key: 'model', label: t('usageModel'), value: model },
     { key: 'hit', label: t('usageCacheHit'), value: hasInput ? `${formatPercent(hitRate)}%` : '—' },
-    { key: 'input', label: t('usageUncachedInput'), value: hasInput ? `${count(input)} tok` : '—' },
-    { key: 'cached', label: t('usageCacheRead'), value: hasInput ? `${count(cached)} tok` : '—' },
-    { key: 'output', label: t('usageOutput'), value: `${count(output)} tok` },
+    { key: 'input', label: t('usageUncachedInput'), value: hasInput ? `${count(input)} ${unit}` : '—' },
+    { key: 'cached', label: t('usageCacheRead'), value: hasInput ? `${count(cached)} ${unit}` : '—' },
+    { key: 'output', label: t('usageOutput'), value: `${count(output)} ${unit}` },
   ]
 
   return (
@@ -141,13 +142,18 @@ export const UsagePanel = ({ message }: { message: AssistantMessage }) => {
                   <IconUsageOutline16 />
                 </span>
                 <span className={styles.headerTitle}>{t('usageTitle')}</span>
-                <span className={styles.headerTotal}>{count(total)} tok</span>
+                <span className={styles.headerTotal}>
+                  {count(total)} {unit}
+                </span>
               </div>
               <dl className={styles.rows}>
                 {rows.map((row) => (
                   <div
                     key={row.key}
-                    className={clsx(styles.row, row.key === 'source' && styles.source)}
+                    className={clsx(
+                      styles.row,
+                      (row.key === 'provider' || row.key === 'model') && styles.source
+                    )}
                   >
                     <dt>{row.label}</dt>
                     <dd>{row.value}</dd>
