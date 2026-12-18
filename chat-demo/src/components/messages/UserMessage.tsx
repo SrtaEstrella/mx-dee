@@ -13,6 +13,7 @@ import {
   validateFiles,
 } from '../../services/attachments.js'
 import { editMessage, retryUpload } from '../../services/chat/store.js'
+import { saveFiles } from '../../services/chat/db.js'
 import { useSettings } from '../../services/settings.js'
 import { createId } from '../../utils/id.js'
 import { showToast } from '../base/toastState.js'
@@ -61,6 +62,8 @@ export const UserMessage = memo(function UserMessage({
   const fileInputRef = useRef<HTMLInputElement>(null)
   /** 新增附件的上传任务：id → 上传结果 */
   const uploadsRef = useRef(new Map<string, Promise<string>>())
+  /** 新增附件的本地原件：发送前用于缩略图预览，发送时写入 IndexedDB */
+  const originalsRef = useRef(new Map<string, File>())
   const isMobile = useIsMobile()
   const canSend = !busy && !sending && (draft.trim() !== '' || files.length > 0)
 
@@ -79,6 +82,7 @@ export const UserMessage = memo(function UserMessage({
       const id = createId()
       const mimeType = resolveMimeType(file)
       const image = isImage(mimeType)
+      originalsRef.current.set(id, file)
       uploadsRef.current.set(id, uploadAttachment(apiKey, id, file, file.name, image))
       return { id, serverId: null, name: file.name, size: file.size, isImage: image, mimeType }
     })
@@ -90,6 +94,7 @@ export const UserMessage = memo(function UserMessage({
       cancelUpload(id)
       uploadsRef.current.delete(id)
     }
+    originalsRef.current.delete(id)
     setFiles((previous) => previous.filter((file) => file.id !== id))
   }
 
@@ -145,10 +150,16 @@ export const UserMessage = memo(function UserMessage({
       if (!ensureApiKey()) {
         return
       }
+      // 新增附件的原件先写入 IndexedDB：发送后缩略图、刷新和后续补传都要靠它
+      const originals = [...originalsRef.current].map(([id, blob]) => ({ id, blob }))
+      if (originals.length > 0) {
+        await saveFiles(originals)
+      }
       if (editMessage(sessionId, message.id, draft.trim(), resolved as FileAttachment[])) {
         stopReadAloud()
         setEditing(false)
         uploadsRef.current.clear()
+        originalsRef.current.clear()
       }
     } finally {
       setSending(false)
@@ -158,6 +169,8 @@ export const UserMessage = memo(function UserMessage({
   const startEditing = () => {
     setDraft(message.content)
     setFiles(message.files)
+    originalsRef.current.clear()
+    uploadsRef.current.clear()
     setEditing(true)
   }
 
@@ -186,7 +199,7 @@ export const UserMessage = memo(function UserMessage({
             <div className={styles.editFiles}>
               {files.map((file) => (
                 <div key={file.id} className={styles.editFile}>
-                  <MessageFile file={file} onRetry={null} />
+                  <MessageFile file={file} onRetry={null} source={originalsRef.current.get(file.id)} />
                   <button
                     type="button"
                     className={styles.editFileRemove}
