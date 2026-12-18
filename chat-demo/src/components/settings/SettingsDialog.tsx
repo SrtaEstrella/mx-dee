@@ -22,11 +22,11 @@ import { loadAppSettings, saveAppSettings, useAppSettings } from '../../services
 import {
   isChineseBrowser,
   setAutoCollapseThinking,
-  setCustomInstructions,
   setLocale,
   setLocation,
   setMessageFontSize,
   setMessageWidth,
+  setSystemPrompt,
   setThemePreference,
   setTtsVoice,
   useSettings,
@@ -105,7 +105,7 @@ const SettingsContent = () => {
               <MessageWidthSetting />
               <MessageFontSizeSetting />
               <AutoCollapseThinkingSetting />
-              <CustomInstructionsSetting />
+              <SystemPromptSetting />
               <TtsVoiceSetting />
               <LocationSetting />
             </>
@@ -317,22 +317,22 @@ const GatewaySetting = () => {
   )
 }
 
-/** 自定义指令：固定身份句之后追加的用户指令 */
-const CustomInstructionsSetting = () => {
+/** 系统提示词：整段可自定义，默认是助手身份说明，可改写或留空 */
+const SystemPromptSetting = () => {
   const t = useTranslate()
-  const value = useSettings((state) => state.customInstructions)
+  const value = useSettings((state) => state.systemPrompt)
   return (
     <div className={styles.customInstructions}>
-      <div className={styles.customInstructionsLabel}>{t('settingsCustomInstructions')}</div>
+      <div className={styles.customInstructionsLabel}>{t('settingsSystemPrompt')}</div>
       <textarea
         className={styles.customInstructionsInput}
         value={value}
         rows={4}
-        placeholder={t('settingsCustomInstructionsPlaceholder')}
-        aria-label={t('settingsCustomInstructions')}
-        onChange={(event) => setCustomInstructions(event.target.value)}
+        placeholder={t('settingsSystemPromptPlaceholder')}
+        aria-label={t('settingsSystemPrompt')}
+        onChange={(event) => setSystemPrompt(event.target.value)}
       />
-      <div className={styles.importHint}>{t('settingsCustomInstructionsHint')}</div>
+      <div className={styles.importHint}>{t('settingsSystemPromptHint')}</div>
     </div>
   )
 }

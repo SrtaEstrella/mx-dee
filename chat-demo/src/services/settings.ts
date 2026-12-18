@@ -7,6 +7,9 @@ export type Locale = 'zh-CN' | 'en-US'
 /** 主题偏好；默认跟随系统 */
 export type ThemePreference = 'light' | 'dark' | 'system'
 
+/** 未设置系统提示词时使用的默认值 */
+export const DEFAULT_SYSTEM_PROMPT = '你是一个乐于助人的 AI 助手。'
+
 /** 本机设置，存 localStorage：语言、主题、位置、朗读音色、深度思考与智能搜索开关、侧边栏收起状态 */
 type Settings = {
   /** 发给网关的占位值：真实密钥由网关在「API 管理」里持有 */
@@ -20,8 +23,8 @@ type Settings = {
   siderCollapsed: boolean
   /** 侧栏「置顶」分组是否收起 */
   pinnedCollapsed: boolean
-  /** 附加在固定身份声明之后的自定义指令，空串表示不加 */
-  customInstructions: string
+  /** 系统提示词：整段可自定义，作为每次生成的 system；空串表示不发送 */
+  systemPrompt: string
   /** 消息区最大宽度（px），0 表示用默认值 */
   messageWidth: number
   /** 消息正文与思考内容的字号（px） */
@@ -40,7 +43,7 @@ const KEYS = {
   search: 'chat-demo:search',
   siderCollapsed: 'chat-demo:sider-collapsed',
   pinnedCollapsed: 'chat-demo:pinned-collapsed',
-  customInstructions: 'chat-demo:custom-instructions',
+  systemPrompt: 'chat-demo:system-prompt',
   messageWidth: 'chat-demo:message-width',
   messageFontSize: 'chat-demo:message-font-size',
   autoCollapseThinking: 'chat-demo:auto-collapse-thinking',
@@ -94,6 +97,23 @@ const initialLocation = (): UserLocation | null => {
   }
 }
 
+/**
+ * 系统提示词：用户可整段改写；留空即不发送。
+ * 旧版本把「自定义指令」存在另一个键里，这里把它并进默认身份，避免升级后丢失。
+ */
+const initialSystemPrompt = (): string => {
+  const saved = read(KEYS.systemPrompt)
+  if (saved !== null) {
+    return saved
+  }
+  const legacyIdentity = read('chat-demo:identity-prompt')
+  const legacyInstructions = read('chat-demo:custom-instructions')
+  return [legacyIdentity ?? DEFAULT_SYSTEM_PROMPT, legacyInstructions ?? '']
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join('\n\n')
+}
+
 /** 未保存过时跟随系统 */
 const initialThemePreference = (): ThemePreference => {
   const saved = read(KEYS.themePreference)
@@ -124,7 +144,7 @@ export const useSettings = create<Settings>(() => ({
   search: read(KEYS.search) === 'true',
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
   pinnedCollapsed: read(KEYS.pinnedCollapsed) === 'true',
-  customInstructions: read(KEYS.customInstructions) ?? '',
+  systemPrompt: initialSystemPrompt(),
   messageWidth: clampWidth(Number(read(KEYS.messageWidth))),
   messageFontSize: clampFontSize(Number(read(KEYS.messageFontSize))),
   // 未设置过时默认开启
@@ -182,9 +202,9 @@ export const setPinnedCollapsed = (pinnedCollapsed: boolean) => {
   useSettings.setState({ pinnedCollapsed })
 }
 
-export const setCustomInstructions = (customInstructions: string) => {
-  write(KEYS.customInstructions, customInstructions)
-  useSettings.setState({ customInstructions })
+export const setSystemPrompt = (systemPrompt: string) => {
+  write(KEYS.systemPrompt, systemPrompt)
+  useSettings.setState({ systemPrompt })
 }
 
 export const setMessageWidth = (value: number) => {

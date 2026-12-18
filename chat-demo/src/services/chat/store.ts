@@ -45,14 +45,8 @@ import {
 
 /** deepseek-flash 同时支持深度思考与图片输入 */
 const MODEL: ChatModel = 'deepseek-flash'
-/** 所有生成请求统一携带的身份说明 */
-const SYSTEM_PROMPT = '你是一个乐于助人的 AI 助手。'
-
-/** 固定身份句之后追加用户自己的指令；两者之间空一行，便于模型区分 */
-const buildSystemPrompt = (instructions: string) => {
-  const extra = instructions.trim()
-  return extra ? `${SYSTEM_PROMPT}\n\n${extra}` : SYSTEM_PROMPT
-}
+/** 身份说明与额外指令已合并为一段可自定义的系统提示词；留空表示不发送 */
+const buildSystemPrompt = (prompt: string) => prompt.trim()
 /** 保留最近打开的详情；当前会话、生成中及尚未成功保存的会话不淘汰。 */
 const SESSION_CACHE_LIMIT = 5
 /** 安全审核固定开启，所有请求都走扩展模式 */
@@ -1300,7 +1294,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           useSettings.getState().apiKey ?? '',
           {
             model: initial.model ?? MODEL,
-            system: buildSystemPrompt(useSettings.getState().customInstructions),
+            system: buildSystemPrompt(useSettings.getState().systemPrompt),
             messages,
             // 输出上限按实际用量计费，取较大值避免长回答被截断
             max_tokens: MAX_OUTPUT_TOKENS,
