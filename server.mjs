@@ -726,6 +726,29 @@ async function handleMessages(req, res) {
     upstreamBody.model = fallbackModel
   }
 
+  /**
+   * deepseek-v4-pro 不接受服务端工具（deepseek_web_search / deepseek_read_url）与 title 参数。
+   * - 本轮确实需要这些能力（搜索、读取链接、附件）时，整轮改用 deepseek-flash；
+   * - 只是普通对话（首轮会附带 title、始终声明 read_url 但用不到）时，剥掉 tools/title，
+   *   标题改用 deepseek-flash 单独生成并在流里补回，回答仍由 v4-pro 给出。
+   */
+  const wantsTitle = CFG.titleStrategy === 'first-turn-official' && !!body.title?.enabled
+  let titleViaFlash = false
+  if (provider.platform === 'official' && upstreamBody.model === 'deepseek-v4-pro') {
+    const neededTool = forcedReasons.some(
+      (reason) => reason === '智能搜索' || reason === '读取链接' || reason === '附件'
+    )
+    if (neededTool) {
+      upstreamBody.model = 'deepseek-flash'
+      reasons.push('deepseek-v4-pro 不支持服务端工具，本轮改用 deepseek-flash')
+    } else {
+      if (Array.isArray(upstreamBody.tools)) delete upstreamBody.tools
+      if (upstreamBody.title) delete upstreamBody.title
+      if (wantsTitle) titleViaFlash = true
+      reasons.push('deepseek-v4-pro 不支持服务端工具与标题参数，已移除 tools/title')
+    }
+  }
+
   log(
     `[messages] → ${provider.name}(${provider.platform}) model=${upstreamBody.model} msgs=${
       Array.isArray(upstreamBody.messages) ? upstreamBody.messages.length : 0
@@ -758,10 +781,11 @@ async function handleMessages(req, res) {
     return res.end(text)
   }
 
-  // OCGO 不接受 title 参数：标题改在转发阶段合成，客户端仍从 message_delta 读
-  const wantTitle = CFG.titleStrategy === 'first-turn-official' && !!body.title?.enabled
-  const titlePromise =
-    provider.platform === 'ocgo' && wantTitle
+  // OCGO 不接受 title 参数：标题改在转发阶段合成，客户端仍从 message_delta 读。
+  // deepseek-v4-pro 同样不接受 title，改由 deepseek-flash 单独生成并在这里补回。
+  const titlePromise = titleViaFlash
+    ? titleFrom({ ...provider, defaultModel: 'deepseek-flash' }, key, lastUserText(body))
+    : provider.platform === 'ocgo' && wantsTitle
       ? titleFrom(provider, key, lastUserText(body))
       : undefined
 
