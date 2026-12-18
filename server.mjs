@@ -405,14 +405,32 @@ function needsToolsChannel(body) {
   return reasons
 }
 
+/**
+ * 不支持 latest_reminder 角色的通道：把各条 reminder 并入 system 提示的末尾。
+ * 保留日期、星期、地点信息，否则应用里设置的地点对模型不生效。
+ */
+const foldRemindersIntoSystem = (target) => {
+  if (!Array.isArray(target.messages)) {
+    return
+  }
+  const reminders = target.messages
+    .filter((m) => m?.role === 'latest_reminder' && typeof m.content === 'string' && m.content)
+    .map((m) => m.content)
+  target.messages = target.messages.filter((m) => m?.role !== 'latest_reminder')
+  if (reminders.length > 0) {
+    const note = `当前时间与位置：${reminders.join(' | ')}`
+    target.system = typeof target.system === 'string' && target.system
+      ? `${target.system}\n\n${note}`
+      : note
+  }
+}
+
 /** 走 OCGO 需剥除的字段 */
 const stripForOcgo = (body, target) => {
   if (Array.isArray(body.tools) && body.tools.length > 0) delete target.tools
   if (body.title) delete target.title
   if (body.safety_check) delete target.safety_check
-  if (Array.isArray(body.messages)) {
-    target.messages = body.messages.filter((m) => m?.role !== 'latest_reminder')
-  }
+  foldRemindersIntoSystem(target)
 }
 
 // ---------------------------------------------------------------- 上游调用
@@ -735,12 +753,6 @@ async function handleMessages(req, res) {
   const wantsTitle = CFG.titleStrategy === 'first-turn-official' && !!body.title?.enabled
   let titleViaFlash = false
   if (provider.platform === 'official' && upstreamBody.model === 'deepseek-v4-pro') {
-    // v4-pro 也不接受 latest_reminder 角色；这是每轮前端都会带的元信息，直接去掉
-    if (Array.isArray(upstreamBody.messages)) {
-      upstreamBody.messages = upstreamBody.messages.filter(
-        (message) => message?.role !== 'latest_reminder'
-      )
-    }
     const neededTool = forcedReasons.some(
       (reason) => reason === '智能搜索' || reason === '读取链接' || reason === '附件'
     )
@@ -748,6 +760,8 @@ async function handleMessages(req, res) {
       upstreamBody.model = 'deepseek-flash'
       reasons.push('deepseek-v4-pro 不支持服务端工具，本轮改用 deepseek-flash')
     } else {
+      // v4-pro 不接受 latest_reminder 角色：并入 system，保留日期与地点信息
+      foldRemindersIntoSystem(upstreamBody)
       if (Array.isArray(upstreamBody.tools)) delete upstreamBody.tools
       if (upstreamBody.title) delete upstreamBody.title
       if (wantsTitle) titleViaFlash = true
