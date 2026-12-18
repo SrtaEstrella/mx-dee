@@ -55,7 +55,54 @@ function Show-Message([string]$Text) {
   }
 }
 
+function Focus-ExistingClient {
+  # The app window's title comes from index.html and stays "Mx. Dee".
+  # Enumerate top-level windows directly: Get-Process.MainWindowTitle often misses
+  # Edge windows because the browser process has several windows.
+  try {
+    Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class MdFocus {
+  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder sb, int max);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+  public static IntPtr Find(string title) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      var sb = new System.Text.StringBuilder(256);
+      GetWindowText(h, sb, 256);
+      if (sb.ToString() == title) { found = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+  public static void Focus(IntPtr h) {
+    if (IsIconic(h)) ShowWindowAsync(h, 9);
+    SetForegroundWindow(h);
+  }
+}
+'@
+    $handle = [MdFocus]::Find('Mx. Dee')
+    if ($handle -eq [IntPtr]::Zero) {
+      return $false
+    }
+    [MdFocus]::Focus($handle)
+    Write-LaunchLog 'client window already open, focused it'
+    return $true
+  } catch {
+    return $false
+  }
+}
+
 function Open-Client {
+  # 已有应用窗口时只把它调到前台，不再新开一个
+  if (Focus-ExistingClient) { return }
   # 优先用 Chromium 的应用模式打开：独立窗口、没有地址栏，与覆盖式标题栏布局一致
   $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) | Where-Object { $_ }
   $candidates = @()
