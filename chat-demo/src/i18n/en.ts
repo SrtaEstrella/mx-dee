@@ -69,6 +69,7 @@ export const en = {
   exportSessionMarkdown: 'Export as Markdown',
   expandMessage: 'Expand message',
   collapseMessage: 'Collapse message',
+  imagePreview: 'Image preview',
   branchSession: 'Branch session',
   branchSessionSuffix: ' (branch)',
   usageTitle: 'Turn usage',

@@ -65,6 +65,7 @@ export const zh = {
   exportSessionMarkdown: '导出为 Markdown',
   expandMessage: '展开消息',
   collapseMessage: '折叠消息',
+  imagePreview: '图片预览',
   branchSession: '会话分支',
   usageTitle: '本轮用量',
   usageProvider: '提供方',
