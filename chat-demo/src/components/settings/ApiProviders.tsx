@@ -164,7 +164,7 @@ const ProviderCard = ({
       ) : null}
 
       {(!isDefault && provider.models.length > 0) ||
-      (provider.platform === 'official' && !provider.toolsChannel) ? (
+      (provider.nativeServerTools && !provider.toolsChannel) ? (
         <div className={styles.cardActions}>
           {!isDefault && provider.models.length > 0 ? (
             <button
@@ -178,7 +178,7 @@ const ProviderCard = ({
               {t('apiProvidersSetDefault')}
             </button>
           ) : null}
-          {provider.platform === 'official' && !provider.toolsChannel ? (
+          {provider.nativeServerTools && !provider.toolsChannel ? (
             <button
               type="button"
               className={styles.linkButton}

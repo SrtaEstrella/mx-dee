@@ -13,7 +13,11 @@ import {
 } from '../attachments.js'
 import { resolveChoice } from '../modelChoice.js'
 import { extractAttachmentText, getAttachmentText, setAttachmentText } from '../attachmentText.js'
-import { providerPlatform } from '../providers.js'
+import {
+  loadProviders,
+  modelSupportsImages,
+  providerAcceptsFileIds,
+} from '../providers.js'
 import { useSettings } from '../settings.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
 import * as db from './db.js'
@@ -964,17 +968,25 @@ export const retryUpload = (sessionId: string, messageId: string) => {
 type Request = { history: Message[]; question: UserMessage; prefix?: AssistantMessage }
 
 /**
- * 为文档类附件补齐解析文本，并写回消息。
- * 有了文本，附件内容就和普通消息一样长期留在上下文里，不再依赖网关缓存或原件。
+ * 为附件补齐解析文本，并写回消息。
+ * 文档始终提取；纯文本模型的图片也要走 OCR 转文字（ocrImages），
+ * 视觉模型的图片保留原件，不消耗 OCR。
  */
-const hydrateAttachmentTexts = async (sessionId: string, request: Request): Promise<void> => {
+const hydrateAttachmentTexts = async (
+  sessionId: string,
+  request: Request,
+  ocrImages: boolean
+): Promise<void> => {
   const files = [
     ...request.question.files,
     ...getContextRounds(request.history).flatMap(([user]) => user.files),
   ]
   const filled = new Map<string, string>()
   for (const file of files) {
-    if (file.isImage || file.text || getAttachmentText(file.id)) {
+    if (file.text || getAttachmentText(file.id)) {
+      continue
+    }
+    if (file.isImage && !ocrImages) {
       continue
     }
     const blob = await db.loadFile(file.id).catch(() => undefined)
@@ -1242,10 +1254,16 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   if (choice?.model) {
     initial.model = choice.model
   }
-  // 第三方通道不认 file_id：先把文档正文补齐，之后按文本注入上下文
-  const inlineAttachmentText = providerPlatform(choice?.providerId) === 'ocgo'
+  // 模型选择与 provider 的输入模态都来自服务端配置；确保能力列表已加载再决定是否发图片
+  await loadProviders().catch(() => {})
+  const textOnlyModel =
+    !!choice?.providerId && !modelSupportsImages(choice.providerId, initial.model ?? MODEL)
+  // 不接受 file_id 的通道（适配器标记 acceptsFileIds=false）；纯文本模型也不能收图片原件，
+  // 两者都改为把已解析的正文注入 messages
+  const inlineAttachmentText =
+    (!!choice?.providerId && !providerAcceptsFileIds(choice.providerId)) || textOnlyModel
   if (inlineAttachmentText) {
-    await hydrateAttachmentTexts(sessionId, request)
+    await hydrateAttachmentTexts(sessionId, request, textOnlyModel)
   }
   if (choice?.providerId) {
     initial.providerId = choice.providerId
@@ -1288,7 +1306,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           prepared.prefix,
           initial.thinking ?? false,
           latestReminder,
-          inlineAttachmentText
+          inlineAttachmentText,
+          textOnlyModel
         )
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',

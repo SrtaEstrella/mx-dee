@@ -1,0 +1,210 @@
+/**
+ * 服务商适配层：把各上游在接口地址、鉴权、模型元数据、请求兼容处理上的差异
+ * 收拢到官方与 OCGO 两个适配器里。调度层只调用适配器，不直接判断 platform。
+ */
+
+const joinUrl = (base, path) => base.replace(/\/+$/, '') + path
+
+const modelIdOf = (raw) => (typeof raw === 'string' ? raw : raw?.id || raw?.name)
+
+/** 统一上游的输入模态写法：官方是 "image"，OCGO 是 "image/png" 等 MIME */
+const normalizeInputModalities = (inputs) => {
+  if (!Array.isArray(inputs)) {
+    return []
+  }
+  const result = new Set()
+  for (const input of inputs) {
+    const value = String(input).toLowerCase()
+    if (value === 'image' || value.startsWith('image/')) {
+      result.add('image')
+    } else if (value === 'text' || value.startsWith('text/')) {
+      result.add('text')
+    } else if (value) {
+      result.add(value)
+    }
+  }
+  return [...result]
+}
+
+/** 不支持 latest_reminder 角色的通道：把各条 reminder 并入 system，保留日期与地点 */
+const foldRemindersIntoSystem = (target) => {
+  if (!Array.isArray(target.messages)) {
+    return
+  }
+  const reminders = target.messages
+    .filter((m) => m?.role === 'latest_reminder' && typeof m.content === 'string' && m.content)
+    .map((m) => m.content)
+  target.messages = target.messages.filter((m) => m?.role !== 'latest_reminder')
+  if (reminders.length > 0) {
+    const note = `当前时间与位置：${reminders.join(' | ')}`
+    target.system =
+      typeof target.system === 'string' && target.system
+        ? `${target.system}\n\n${note}`
+        : note
+  }
+}
+
+export const DEFAULT_OCGO_SESSION =
+  process.env.OCGO_SESSION || '63acfced-83c5-4f27-8be0-edf88cb8679e'
+
+/** OCGO 默认的会话标识（环境变量仅在生成/更新 provider 时写入 provider.session） */
+const runtime = {
+  officialBaseURL: 'https://api.deepseek.com',
+  ocgoBaseURL: 'https://opencode.ai/zen/go/v1',
+  ocgoSession: DEFAULT_OCGO_SESSION,
+}
+
+/** 由网关按本地 .env 覆盖默认地址与会话 */
+export const configureProviderAdapters = (overrides) => {
+  if (overrides.officialBaseURL) runtime.officialBaseURL = overrides.officialBaseURL
+  if (overrides.ocgoBaseURL) runtime.ocgoBaseURL = overrides.ocgoBaseURL
+  if (overrides.ocgoSession) runtime.ocgoSession = overrides.ocgoSession
+}
+
+/**
+ * 适配器字段：
+ * - url/urlFor：messages、files 等接口路径
+ * - modelsUrl/modelsHeaders：拉模型列表时的地址与请求头
+ * - headers：JSON 请求的鉴权与版本头
+ * - normalizeModel：把上游模型对象归一成 { id, inputModalities }
+ * - transformRequest：协议兼容处理（OCGO 剥除不认识的字段、把 reminder 并入 system）
+ * - applyModelCompatibility：模型级兼容策略（官方 v4-pro 的工具/标题处理）
+ * - serverTools / toolsMode / rewritesAttachments / syntheticTitle：调度能力标记
+ */
+const officialAdapter = {
+  key: 'official',
+  route: 'official',
+  get defaultBaseURL() {
+    return runtime.officialBaseURL
+  },
+  defaultModels: ['deepseek-flash', 'deepseek-v4-pro'],
+  defaultModel: 'deepseek-flash',
+  /** 官方通道自带服务端工具，可作为工具通道；工具由上游直接执行 */
+  serverTools: true,
+  toolsMode: 'native',
+  rewritesAttachments: false,
+  syntheticTitle: false,
+  titleFallbackModel: 'deepseek-flash',
+  modelsUrl(provider) {
+    return joinUrl(provider.baseURL, '/models')
+  },
+  modelsHeaders(provider, key) {
+    return { authorization: `Bearer ${key}` }
+  },
+  url(provider, path) {
+    return joinUrl(provider.baseURL, `/anthropic/v1${path}`)
+  },
+  headers(provider, key) {
+    return {
+      'content-type': 'application/json',
+      'x-api-key': key,
+      authorization: `Bearer ${key}`,
+      'anthropic-version': '2023-06-01',
+    }
+  },
+  normalizeModel(raw) {
+    return {
+      id: modelIdOf(raw),
+      inputModalities: normalizeInputModalities(raw?.input_modalities),
+    }
+  },
+  transformRequest() {},
+  applyModelCompatibility({ upstreamBody, forcedReasons, wantsTitle }) {
+    let titleViaFlash = false
+    const reasons = []
+    if (upstreamBody.model === 'deepseek-v4-pro') {
+      const neededTool = forcedReasons.some(
+        (reason) => reason === '智能搜索' || reason === '读取链接' || reason === '附件'
+      )
+      if (neededTool) {
+        upstreamBody.model = 'deepseek-flash'
+        reasons.push('deepseek-v4-pro 不支持服务端工具，本轮改用 deepseek-flash')
+      } else {
+        // v4-pro 不接受 latest_reminder 角色：并入 system，保留日期与地点信息
+        foldRemindersIntoSystem(upstreamBody)
+        if (Array.isArray(upstreamBody.tools)) delete upstreamBody.tools
+        if (upstreamBody.title) delete upstreamBody.title
+        if (wantsTitle) titleViaFlash = true
+        reasons.push('deepseek-v4-pro 不支持服务端工具与标题参数，已移除 tools/title')
+      }
+    }
+    return { reasons, titleViaFlash }
+  },
+}
+
+const ocgoAdapter = {
+  key: 'ocgo',
+  route: 'ocgo',
+  get defaultBaseURL() {
+    return runtime.ocgoBaseURL
+  },
+  defaultModels: ['deepseek-v4.1-flash', 'deepseek-v4-pro', 'mimo-v2.6-flash'],
+  defaultModel: 'deepseek-v4.1-flash',
+  serverTools: false,
+  toolsMode: 'gateway',
+  preferredForAuto: true,
+  rewritesAttachments: true,
+  syntheticTitle: true,
+  modelsUrl(provider) {
+    return joinUrl(provider.baseURL, '/models')
+  },
+  modelsHeaders(provider, key) {
+    return {
+      authorization: `Bearer ${key}`,
+      'x-opencode-session': provider.session || runtime.ocgoSession,
+    }
+  },
+  url(provider, path) {
+    return joinUrl(provider.baseURL, path)
+  },
+  headers(provider, key) {
+    return {
+      'content-type': 'application/json',
+      'x-opencode-session': provider.session || runtime.ocgoSession,
+      authorization: `Bearer ${key}`,
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+    }
+  },
+  normalizeModel(raw) {
+    return {
+      id: modelIdOf(raw),
+      inputModalities: normalizeInputModalities(raw?.modalities?.input),
+    }
+  },
+  transformRequest(body, target) {
+    if (Array.isArray(body.tools) && body.tools.length > 0) delete target.tools
+    if (body.title) delete target.title
+    if (body.safety_check) delete target.safety_check
+    foldRemindersIntoSystem(target)
+  },
+  applyModelCompatibility() {
+    return { reasons: [], titleViaFlash: false }
+  },
+  extraConfig(input) {
+    return { session: input.session || runtime.ocgoSession }
+  },
+}
+
+const adapters = {
+  official: officialAdapter,
+  ocgo: ocgoAdapter,
+}
+
+/** 按平台名取得适配器；未知平台返回 null */
+export const providerAdapter = (platform) => adapters[platform] || null
+
+/** 按 provider 对象取得适配器，兼容只传了 platform 的调用 */
+export const providerAdapterFor = (providerOrPlatform) =>
+  providerAdapter(
+    typeof providerOrPlatform === 'string' ? providerOrPlatform : providerOrPlatform?.platform
+  )
+
+export const providerPlatforms = Object.keys(adapters)
+
+/** 只认已记录在配置里的模型能力；字段缺失或模型不在列表里一律按纯文本处理 */
+export const providerModelReadsImages = (provider, model) =>
+  !!provider &&
+  !!model &&
+  Array.isArray(provider.visionModels) &&
+  provider.visionModels.includes(model)

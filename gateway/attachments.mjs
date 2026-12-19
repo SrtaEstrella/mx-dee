@@ -177,8 +177,13 @@ const ocrDocument = async ({ entry, provider, key, log }) => {
 }
 
 /** 把一个 file 引用换成 OCGO 能消费的块；无法转换时返回 null */
-const convertBlock = (block, entry) => {
+const convertBlock = (block, entry, textOnlyImages = false) => {
   if (isImageMime(entry.mime)) {
+    if (textOnlyImages) {
+      return entry.text?.trim()
+        ? { type: 'text', text: `【文件：${entry.name}】\n\n${entry.text}` }
+        : null
+    }
     return {
       type: 'image',
       source: {
@@ -203,9 +208,17 @@ const convertBlock = (block, entry) => {
  * 把消息里的 file 引用替换成 OCGO 能消费的块。
  *
  * 返回 { messages, resolved }；resolved 为 false 时调用方应回落到官方整轮处理。
- * 传入 ocrProvider/ocrKey 时，文档类附件会先走官方 OCR 转成文本再注入。
+ * 传入 ocrProvider/ocrKey 时，文档类附件会先走官方 OCR 转成文本再注入；
+ * textOnlyImages 为 true 时图片也先 OCR 再以文本块注入，而不是转 base64 图片块。
  */
-export const rewriteAttachments = async ({ messages, store, log, ocrProvider, ocrKey }) => {
+export const rewriteAttachments = async ({
+  messages,
+  store,
+  log,
+  ocrProvider,
+  ocrKey,
+  textOnlyImages = false,
+}) => {
   const out = []
 
   for (const message of messages) {
@@ -228,12 +241,14 @@ export const rewriteAttachments = async ({ messages, store, log, ocrProvider, oc
         return { messages: null, resolved: false }
       }
 
-      // 文档类先解析成文本，图片与纯文本直接转换
-      if (!isImageMime(entry.mime) && !isTextMime(entry.mime) && entry.text === undefined) {
+      // 文档类先解析成文本；纯文本模型的图片也要先 OCR。视觉模型的图片与纯文本直接转换。
+      const needsText =
+        !isTextMime(entry.mime) && (textOnlyImages || !isImageMime(entry.mime))
+      if (needsText && entry.text === undefined) {
         await ocrDocument({ entry, provider: ocrProvider, key: ocrKey, log })
       }
 
-      const converted = convertBlock(block, entry)
+      const converted = convertBlock(block, entry, textOnlyImages)
       if (!converted) {
         log(`  附件 ${entry.name} 无法转为文本，回落官方`)
         return { messages: null, resolved: false }

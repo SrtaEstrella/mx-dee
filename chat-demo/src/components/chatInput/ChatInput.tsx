@@ -62,7 +62,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     void fetchProviders()
       .then((list) => {
         if (!cancelled) {
-          setOfficialAvailable(list.some((p) => p.platform === 'official' && p.hasKey))
+          setOfficialAvailable(list.some((p) => p.nativeServerTools && p.hasKey))
         }
       })
       .catch(() => {})

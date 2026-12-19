@@ -163,7 +163,7 @@ export const ModelPicker = () => {
                   onClick={() => pick(p.id, model)}
                 >
                   <span className={styles.itemName}>{model}</span>
-                  {p.platform === 'official' ? (
+                  {p.nativeServerTools ? (
                     <span className={styles.itemMeta}>{t('apiProvidersPlatformOfficial')}</span>
                   ) : null}
                 </button>

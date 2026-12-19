@@ -82,13 +82,18 @@ export const resolveChoice = (sessionId: string | null): ModelChoice | null => {
  * 由网关隐式路由。规则与网关兜底一致：优先有密钥的 OCGO，其次第一个有密钥的。
  */
 export const ensureGlobalChoice = (
-  providers: { id: string; platform: string; defaultModel: string; hasKey: boolean }[]
+  providers: {
+    id: string
+    defaultModel: string
+    hasKey: boolean
+    preferredForAuto?: boolean
+  }[]
 ): ModelChoice | null => {
   if (useModelChoice.getState().global) {
     return useModelChoice.getState().global
   }
   const usable = providers.filter((provider) => provider.hasKey && provider.defaultModel)
-  const picked = usable.find((provider) => provider.platform === 'ocgo') ?? usable[0]
+  const picked = usable.find((provider) => provider.preferredForAuto) ?? usable[0]
   if (!picked) {
     return null
   }

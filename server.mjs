@@ -33,6 +33,14 @@ import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { runHybrid, titleFrom } from './gateway/hybrid.mjs'
 import {
+  configureProviderAdapters,
+  DEFAULT_OCGO_SESSION,
+  providerAdapter,
+  providerAdapterFor,
+  providerModelReadsImages,
+  providerPlatforms,
+} from './gateway/providers.mjs'
+import {
   createAttachmentStore,
   extractDocumentText,
   parseMultipart,
@@ -163,12 +171,19 @@ const MAX_CACHED_UPLOAD = 40 * 1024 * 1024
  *     session?, models: string[], defaultModel?, toolsChannel?: boolean }
  */
 
-const OFFICIAL_BASE = pickEnv('OFFICIAL_API_BASE') || 'https://api.deepseek.com'
-const OCGO_BASE = pickEnv('OCGO_API_BASE') || 'https://opencode.ai/zen/go/v1'
-const OCGO_SESSION = pickEnv('OCGO_SESSION') || '63acfced-83c5-4f27-8be0-edf88cb8679e'
+const OFFICIAL_BASE = pickEnv('OFFICIAL_API_BASE') || providerAdapter('official').defaultBaseURL
+const OCGO_BASE = pickEnv('OCGO_API_BASE') || providerAdapter('ocgo').defaultBaseURL
+const OCGO_SESSION = pickEnv('OCGO_SESSION') || DEFAULT_OCGO_SESSION
 
-const DEFAULT_OFFICIAL_MODELS = ['deepseek-flash', 'deepseek-v4-pro']
-const DEFAULT_OCGO_MODELS = ['deepseek-v4.1-flash', 'deepseek-v4-pro', 'mimo-v2.6-flash']
+const DEFAULT_OFFICIAL_MODELS = providerAdapter('official').defaultModels
+const DEFAULT_OCGO_MODELS = providerAdapter('ocgo').defaultModels
+
+// 本地 .env / 环境变量覆盖的默认地址与会话，交给适配器统一使用
+configureProviderAdapters({
+  officialBaseURL: OFFICIAL_BASE,
+  ocgoBaseURL: OCGO_BASE,
+  ocgoSession: OCGO_SESSION,
+})
 
 /** 首次启动用环境变量生成默认 provider */
 function bootstrapProviders() {
@@ -220,6 +235,8 @@ const loadRegistry = async () => {
     log(`已生成默认 provider 配置: ${CFG.configPath}`)
   }
   registryLoaded = true
+  // 旧配置可能尚未记录模型输入模态：首次加载即补拉并写回，之后直接使用配置值
+  await Promise.all(registry.providers.map(ensureProviderVisionModels))
   return registry
 }
 
@@ -229,7 +246,7 @@ const saveRegistry = async () => {
 }
 
 const isValidProvider = (p) =>
-  p && typeof p.id === 'string' && typeof p.name === 'string' && (p.platform === 'official' || p.platform === 'ocgo')
+  p && typeof p.id === 'string' && typeof p.name === 'string' && !!providerAdapter(p.platform)
 
 /** 密钥解析：优先 apiKeyEnv，其次内联 apiKey */
 const providerKey = (p) => (p.apiKeyEnv ? pickEnv(p.apiKeyEnv) : p.apiKey) || null
@@ -243,58 +260,98 @@ const publicProvider = (p) => ({
   defaultModel: p.defaultModel || (Array.isArray(p.models) ? p.models[0] : '') || '',
   toolsChannel: !!p.toolsChannel,
   hasKey: !!providerKey(p),
+  /** 明确声明支持图片输入的模型；null 表示尚未取得/上游没有提供模态标记 */
+  visionModels: Array.isArray(p.visionModels) ? p.visionModels : null,
+  /** 适配器归一后的通道能力，客户端不再按 platform 判断 */
+  nativeServerTools: !!providerAdapterFor(p)?.serverTools,
+  acceptsFileIds: !providerAdapterFor(p)?.rewritesAttachments,
+  preferredForAuto: !!providerAdapterFor(p)?.preferredForAuto,
 })
 
 const findProvider = (id) => registry.providers.find((p) => p.id === id)
 const toolsProvider = () =>
-  registry.providers.find((p) => p.toolsChannel && providerKey(p)) ||
-  registry.providers.find((p) => p.platform === 'official' && providerKey(p)) ||
+  registry.providers.find(
+    (p) => p.toolsChannel && providerAdapterFor(p)?.serverTools && providerKey(p)
+  ) ||
+  registry.providers.find((p) => providerAdapterFor(p)?.serverTools && providerKey(p)) ||
   null
 
 /** 没有显式指定时的默认 provider */
 const defaultProvider = () => {
   const usable = registry.providers.filter((p) => providerKey(p))
-  if (CFG.route === 'official') return usable.find((p) => p.platform === 'official') ?? null
-  if (CFG.route === 'ocgo') return usable.find((p) => p.platform === 'ocgo') ?? null
-  return usable.find((p) => p.platform === 'ocgo') ?? usable[0] ?? null
+  const routed = usable.find((p) => providerAdapterFor(p)?.route === CFG.route)
+  if (routed) return routed
+  if (CFG.route !== 'auto') return null
+  return (
+    usable.find((p) => providerAdapterFor(p)?.preferredForAuto) ?? usable[0] ?? null
+  )
 }
 
-const providerUrl = (p, path) =>
-  p.baseURL.replace(/\/+$/, '') + (p.platform === 'official' ? `/anthropic/v1${path}` : path)
+const providerUrl = (p, path) => providerAdapterFor(p).url(p, path)
+const providerHeaders = (p, key) => providerAdapterFor(p).headers(p, key)
 
-const providerHeaders = (p, key) =>
-  p.platform === 'official'
-    ? {
-        'content-type': 'application/json',
-        'x-api-key': key,
-        authorization: `Bearer ${key}`,
-        'anthropic-version': '2023-06-01',
-      }
-    : {
-        'content-type': 'application/json',
-        'x-opencode-session': p.session || OCGO_SESSION,
-        authorization: `Bearer ${key}`,
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-      }
-
-/** 用 provider 自己的 /models 拉模型列表 */
+/** 用 provider 自己的 /models 拉模型列表，并按该服务商适配器归一化输入模态 */
 const fetchProviderModels = async (p) => {
+  const adapter = providerAdapterFor(p)
+  if (!adapter) throw new Error('provider 的平台不受支持')
   const key = providerKey(p)
   if (!key) throw new Error('provider 没有可用的密钥')
-  const url = p.baseURL.replace(/\/+$/, '') + '/models'
-  const response = await fetch(url, {
-    headers:
-      p.platform === 'official'
-        ? { authorization: `Bearer ${key}` }
-        : { authorization: `Bearer ${key}`, 'x-opencode-session': p.session || OCGO_SESSION },
-  })
+  const response = await fetch(adapter.modelsUrl(p), { headers: adapter.modelsHeaders(p, key) })
   if (!response.ok) throw new Error(`上游返回 ${response.status}`)
   const payload = await response.json()
-  const models = (payload.data || payload.models || [])
-    .map((m) => m.id || m.name)
-    .filter((m) => typeof m === 'string')
-  return [...new Set(models)]
+  const entries = Array.isArray(payload.data || payload.models)
+    ? payload.data || payload.models
+    : []
+  const normalized = entries
+    .map((raw) => adapter.normalizeModel(raw))
+    .filter((model) => typeof model.id === 'string')
+  const models = normalized.map((model) => model.id)
+  const visionModels = normalized
+    .filter((model) => model.inputModalities.includes('image'))
+    .map((model) => model.id)
+  return {
+    models: [...new Set(models)],
+    visionModels: [...new Set(visionModels)],
+  }
+}
+
+/**
+ * 已有配置里可能还没记录模型模态。启动后第一次取服务商列表时补拉一次并写回配置，
+ * 避免每次请求都依赖 /models 或临时猜测；拉了以后列表请求不再访问上游。
+ */
+const capabilityFetches = new Map()
+const ensureProviderVisionModels = (provider) => {
+  if (Array.isArray(provider.visionModels)) {
+    // 只保留当前可选模型，避免配置里混入已下架的模型
+    const known = Array.isArray(provider.models)
+      ? provider.models.filter((model) => provider.visionModels.includes(model))
+      : provider.visionModels
+    if (known.length !== provider.visionModels.length) {
+      provider.visionModels = known
+      return saveRegistry().catch((error) => {
+        log(`  provider ${provider.name} 保存模型输入模态失败: ${error.message}`)
+      })
+    }
+    return Promise.resolve()
+  }
+  const key = providerKey(provider)
+  if (!key) {
+    return Promise.resolve()
+  }
+  if (capabilityFetches.has(provider.id)) {
+    return capabilityFetches.get(provider.id)
+  }
+  const task = fetchProviderModels(provider)
+    .then(async ({ visionModels }) => {
+      provider.visionModels = visionModels
+      await saveRegistry()
+    })
+    .catch((error) => {
+      log(`  provider ${provider.name} 读取模型输入模态失败: ${error.message}`)
+    })
+    .finally(() => capabilityFetches.delete(provider.id))
+  capabilityFetches.set(provider.id, task)
+  return task
 }
 
 // ---------------------------------------------------------------- 请求分类
@@ -403,34 +460,6 @@ function needsToolsChannel(body) {
   if (hasAttachmentBlock(body)) reasons.push('附件')
   if (CFG.titleStrategy === 'first-turn-official' && body?.title?.enabled) reasons.push('生成标题')
   return reasons
-}
-
-/**
- * 不支持 latest_reminder 角色的通道：把各条 reminder 并入 system 提示的末尾。
- * 保留日期、星期、地点信息，否则应用里设置的地点对模型不生效。
- */
-const foldRemindersIntoSystem = (target) => {
-  if (!Array.isArray(target.messages)) {
-    return
-  }
-  const reminders = target.messages
-    .filter((m) => m?.role === 'latest_reminder' && typeof m.content === 'string' && m.content)
-    .map((m) => m.content)
-  target.messages = target.messages.filter((m) => m?.role !== 'latest_reminder')
-  if (reminders.length > 0) {
-    const note = `当前时间与位置：${reminders.join(' | ')}`
-    target.system = typeof target.system === 'string' && target.system
-      ? `${target.system}\n\n${note}`
-      : note
-  }
-}
-
-/** 走 OCGO 需剥除的字段 */
-const stripForOcgo = (body, target) => {
-  if (Array.isArray(body.tools) && body.tools.length > 0) delete target.tools
-  if (body.title) delete target.title
-  if (body.safety_check) delete target.safety_check
-  foldRemindersIntoSystem(target)
 }
 
 // ---------------------------------------------------------------- 上游调用
@@ -565,14 +594,15 @@ async function handleMessages(req, res) {
   const requested = req.headers['x-ds-provider']
   const requestedProvider = typeof requested === 'string' ? findProvider(requested) : null
   const requestedUsable = requestedProvider && providerKey(requestedProvider)
+  const requestedAdapter = requestedProvider ? providerAdapterFor(requestedProvider) : null
 
   let provider
   let reasons = []
   /** 没有官方工具通道时，联网与标题被忽略 */
   let degradeTools = false
   if (requestedUsable) {
-    if (requestedProvider.platform === 'official') {
-      // 官方 provider 自带服务端工具能力，所有场景统一使用它
+    if (requestedAdapter?.toolsMode === 'native') {
+      // 上游自带服务端工具能力的通道，所有场景统一使用它
       provider = requestedProvider
       reasons = forcedReasons.length > 0 ? ['指定官方 provider', ...forcedReasons] : ['指定官方 provider']
     } else if (forcedReasons.length === 0) {
@@ -638,7 +668,7 @@ async function handleMessages(req, res) {
   const officialForHybrid = toolsProvider()
   if (
     CFG.hybridSearch &&
-    provider.platform === 'ocgo' &&
+    providerAdapterFor(provider)?.toolsMode === 'gateway' &&
     reasons.some((r) => r.includes('网关内执行官方搜索')) &&
     officialForHybrid &&
     providerKey(officialForHybrid)
@@ -699,19 +729,26 @@ async function handleMessages(req, res) {
   }
 
   let key = providerKey(provider)
+  let adapter = providerAdapterFor(provider)
   const upstreamBody = { ...body }
-  if (provider.platform === 'ocgo') stripForOcgo(body, upstreamBody)
+  // 各通道协议差异都在适配器里处理：OCGO 剥除不认识的字段，并把 reminder 并入 system
+  adapter.transformRequest(body, upstreamBody)
   /**
-   * OCGO 不接受 file 引用（历史里带附件时同样会命中），必须换成它可消费的块。
+   * 不接收 file_id 的通道（OCGO）把附件引用换成它可消费的块；
+   * 纯文本模型的图片也先走 OCR 文本，而不是 base64 图片。
    * 缓存里没有原件时整轮改由工具通道处理，和混合模式的处理保持一致。
    */
-  if (provider.platform === 'ocgo' && Array.isArray(upstreamBody.messages)) {
+  if (adapter.rewritesAttachments && Array.isArray(upstreamBody.messages)) {
     const rewritten = await rewriteAttachments({
       messages: upstreamBody.messages,
       store: attachments,
       log,
       ocrProvider: toolsProvider(),
       ocrKey: providerKey(toolsProvider()),
+      textOnlyImages: !providerModelReadsImages(
+        provider,
+        upstreamBody.model || provider.defaultModel || provider.models?.[0]
+      ),
     })
     if (rewritten.resolved) {
       upstreamBody.messages = rewritten.messages
@@ -727,6 +764,7 @@ async function handleMessages(req, res) {
       }
       provider = tools
       key = providerKey(provider)
+      adapter = providerAdapterFor(provider)
       reasons = ['附件无法在 OCGO 处理，改由 DeepSeek API 整轮处理', ...reasons]
     }
   }
@@ -745,29 +783,17 @@ async function handleMessages(req, res) {
   }
 
   /**
-   * deepseek-v4-pro 不接受服务端工具（deepseek_web_search / deepseek_read_url）与 title 参数。
-   * - 本轮确实需要这些能力（搜索、读取链接、附件）时，整轮改用 deepseek-flash；
-   * - 只是普通对话（首轮会附带 title、始终声明 read_url 但用不到）时，剥掉 tools/title，
-   *   标题改用 deepseek-flash 单独生成并在流里补回，回答仍由 v4-pro 给出。
+   * 模型级兼容策略交给适配器。官方适配器处理 v4-pro 的工具/标题/reminder 限制；
+   * 其他通道没有模型级特殊处理。
    */
   const wantsTitle = CFG.titleStrategy === 'first-turn-official' && !!body.title?.enabled
-  let titleViaFlash = false
-  if (provider.platform === 'official' && upstreamBody.model === 'deepseek-v4-pro') {
-    const neededTool = forcedReasons.some(
-      (reason) => reason === '智能搜索' || reason === '读取链接' || reason === '附件'
-    )
-    if (neededTool) {
-      upstreamBody.model = 'deepseek-flash'
-      reasons.push('deepseek-v4-pro 不支持服务端工具，本轮改用 deepseek-flash')
-    } else {
-      // v4-pro 不接受 latest_reminder 角色：并入 system，保留日期与地点信息
-      foldRemindersIntoSystem(upstreamBody)
-      if (Array.isArray(upstreamBody.tools)) delete upstreamBody.tools
-      if (upstreamBody.title) delete upstreamBody.title
-      if (wantsTitle) titleViaFlash = true
-      reasons.push('deepseek-v4-pro 不支持服务端工具与标题参数，已移除 tools/title')
-    }
-  }
+  const compatibility = adapter.applyModelCompatibility({
+    upstreamBody,
+    forcedReasons,
+    wantsTitle,
+  })
+  reasons.push(...compatibility.reasons)
+  const titleViaFlash = compatibility.titleViaFlash
 
   log(
     `[messages] → ${provider.name}(${provider.platform}) model=${upstreamBody.model} msgs=${
@@ -805,7 +831,7 @@ async function handleMessages(req, res) {
   // deepseek-v4-pro 同样不接受 title，改由 deepseek-flash 单独生成并在这里补回。
   const titlePromise = titleViaFlash
     ? titleFrom({ ...provider, defaultModel: 'deepseek-flash' }, key, lastUserText(body))
-    : provider.platform === 'ocgo' && wantsTitle
+    : adapter.syntheticTitle && wantsTitle
       ? titleFrom(provider, key, lastUserText(body))
       : undefined
 
@@ -926,13 +952,22 @@ async function passthroughOfficial(req, res, path) {
 
 async function listProviders(res) {
   await loadRegistry()
+  await Promise.all(registry.providers.map(ensureProviderVisionModels))
   sendJson(res, 200, { providers: registry.providers.map(publicProvider) })
 }
 
 async function createProvider(req, res) {
   const input = JSON.parse((await readBody(req)).toString('utf8'))
-  const platform = input.platform === 'official' || input.platform === 'ocgo' ? input.platform : null
-  if (!platform) return sendJson(res, 400, { error: { type: 'invalid_request', message: 'platform 必须是 official 或 ocgo' } })
+  const adapter = providerAdapter(input.platform)
+  const platform = adapter?.key ?? null
+  if (!adapter) {
+    return sendJson(res, 400, {
+      error: {
+        type: 'invalid_request',
+        message: `platform 必须是 ${providerPlatforms.join(' 或 ')}`,
+      },
+    })
+  }
   if (!input.name || typeof input.name !== 'string') {
     return sendJson(res, 400, { error: { type: 'invalid_request', message: '缺少名称' } })
   }
@@ -944,31 +979,32 @@ async function createProvider(req, res) {
     id: `p_${randomUUID().slice(0, 8)}`,
     name: input.name.trim(),
     platform,
-    baseURL: (input.baseURL || (platform === 'official' ? OFFICIAL_BASE : OCGO_BASE)).replace(/\/+$/, ''),
+    baseURL: (input.baseURL || adapter.defaultBaseURL).replace(/\/+$/, ''),
     apiKey: input.apiKey.trim(),
     models: Array.isArray(input.models) ? input.models : [],
     defaultModel: input.defaultModel || '',
-    ...(platform === 'ocgo' ? { session: input.session || OCGO_SESSION } : {}),
+    ...(adapter.extraConfig ? adapter.extraConfig(input) : {}),
     ...(input.toolsChannel ? { toolsChannel: true } : {}),
   }
 
-  // 拉一次模型列表，失败也允许保存
+  // 拉一次模型列表与输入模态；失败也允许保存
   try {
-    provider.models = await fetchProviderModels(provider)
+    const info = await fetchProviderModels(provider)
+    provider.models = info.models
+    provider.visionModels = info.visionModels
     provider.defaultModel = provider.defaultModel || provider.models[0] || ''
   } catch (err) {
     log(`  provider ${provider.name} 拉取模型失败: ${err.message}`)
     if (provider.defaultModel === '') {
-      provider.defaultModel =
-        platform === 'official' ? DEFAULT_OFFICIAL_MODELS[0] : DEFAULT_OCGO_MODELS[0]
+      provider.defaultModel = adapter.defaultModel
     }
     if (provider.models.length === 0) {
-      provider.models = platform === 'official' ? [...DEFAULT_OFFICIAL_MODELS] : [...DEFAULT_OCGO_MODELS]
+      provider.models = [...adapter.defaultModels]
     }
   }
 
-  // 第一个官方 provider 默认作为工具通道
-  if (platform === 'official' && !toolsProvider()) provider.toolsChannel = true
+  // 自带服务端工具能力的通道可默认作为工具通道
+  if (adapter.serverTools && !toolsProvider()) provider.toolsChannel = true
 
   registry.providers.push(provider)
   await saveRegistry()
@@ -981,9 +1017,13 @@ async function patchProvider(req, res, id) {
 
   const input = JSON.parse((await readBody(req)).toString('utf8'))
   if (typeof input.name === 'string' && input.name.trim()) provider.name = input.name.trim()
-  if (typeof input.apiKey === 'string' && input.apiKey.trim()) provider.apiKey = input.apiKey.trim()
+  if (typeof input.apiKey === 'string' && input.apiKey.trim()) {
+    provider.apiKey = input.apiKey.trim()
+    delete provider.visionModels
+  }
   if (typeof input.baseURL === 'string' && input.baseURL.trim()) {
     provider.baseURL = input.baseURL.trim().replace(/\/+$/, '')
+    delete provider.visionModels
   }
   if (typeof input.toolsChannel === 'boolean') {
     if (input.toolsChannel) {
@@ -1001,7 +1041,7 @@ async function deleteProvider(res, id) {
   const wasTools = registry.providers[index].toolsChannel
   registry.providers.splice(index, 1)
   if (wasTools) {
-    const next = registry.providers.find((p) => p.platform === 'official')
+    const next = registry.providers.find((p) => providerAdapterFor(p)?.serverTools)
     if (next) next.toolsChannel = true
   }
   await saveRegistry()
@@ -1012,8 +1052,10 @@ async function refreshProviderModels(res, id) {
   const provider = findProvider(id)
   if (!provider) return sendJson(res, 404, { error: { type: 'not_found', message: 'provider 不存在' } })
   try {
-    const models = await fetchProviderModels(provider)
+    const info = await fetchProviderModels(provider)
+    const { models } = info
     provider.models = models
+    provider.visionModels = info.visionModels
     if (!provider.defaultModel || !models.includes(provider.defaultModel)) {
       provider.defaultModel = models[0] || provider.defaultModel
     }

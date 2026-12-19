@@ -13,6 +13,12 @@ export type ProviderInfo = {
   /** 是否为官方服务端工具通道（搜索、附件、语音都走它） */
   toolsChannel: boolean
   hasKey: boolean
+  /** 明确声明支持图片输入的模型；null 表示上游未提供模态标记 */
+  visionModels?: string[] | null
+  /** 适配器归一后的通道能力 */
+  nativeServerTools?: boolean
+  acceptsFileIds?: boolean
+  preferredForAuto?: boolean
 }
 
 const BASE = `${API_ORIGIN}/providers`
@@ -68,12 +74,27 @@ export const providerLabel = (id: string | undefined, list: ProviderInfo[] | nul
   return list?.find((provider) => provider.id === id)?.name ?? id
 }
 
-/** 同步查平台：列表尚未加载时返回 undefined，调用方按未知处理 */
-export const providerPlatform = (id: string | undefined): ProviderPlatform | undefined => {
-  if (!id) {
-    return undefined
+/**
+ * 该通道是否接受 Files API 的 file_id 引用（由服务端适配器提供的能力标记）。
+ * 不接受的通道要把附件正文内联进消息。
+ */
+export const providerAcceptsFileIds = (providerId: string | undefined) => {
+  if (!providerId) {
+    return false
   }
-  return providerCache?.find((provider) => provider.id === id)?.platform
+  return providerCache?.find((provider) => provider.id === providerId)?.acceptsFileIds === true
+}
+
+/**
+ * 该服务商的模型是否明确声明了图片输入。
+ * 只认配置里记录的能力：没有该字段或模型不在列表里，一律按纯文本处理（走 OCR 转文字）。
+ */
+export const modelSupportsImages = (providerId: string | undefined, model: string | undefined) => {
+  if (!providerId || !model) {
+    return false
+  }
+  const provider = providerCache?.find((item) => item.id === providerId)
+  return Array.isArray(provider?.visionModels) && provider.visionModels.includes(model)
 }
 
 export const createProvider = async (input: {

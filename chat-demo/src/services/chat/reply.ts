@@ -27,12 +27,13 @@ import type {
  */
 const toFileBlocks = (
   files: FileAttachment[],
-  inlineText = false
+  inlineText = false,
+  inlineImageText = false
 ): (FileBlockParam | TextBlockParam)[] =>
   files.flatMap((file): (FileBlockParam | TextBlockParam)[] => {
     const { id, serverId, isImage, name, text } = file
     const body = text ?? getAttachmentText(id)
-    if (inlineText && !isImage && body) {
+    if (inlineText && body && (!isImage || inlineImageText)) {
       return [{ type: 'text', text: `【文件：${name}】\n\n${body}` }]
     }
     return serverId
@@ -252,8 +253,12 @@ const isUsableReply = (message: Message): message is AssistantMessage =>
   getReplyText(message) !== ''
 
 /** 有文件时用内容块数组：先文件后文本，文件按 Files API 的 file_id 引用 */
-const toUserParam = ({ content, files }: UserMessage, inlineText = false): MessageParam => {
-  const blocks = toFileBlocks(files, inlineText)
+const toUserParam = (
+  { content, files }: UserMessage,
+  inlineText = false,
+  inlineImageText = false
+): MessageParam => {
+  const blocks = toFileBlocks(files, inlineText, inlineImageText)
   return blocks.length === 0
     ? { role: 'user', content }
     : {
@@ -356,7 +361,8 @@ export const toRequestMessages = (
   prefix?: AssistantMessage,
   thinking = prefix?.thinking ?? false,
   latestReminder?: string,
-  inlineAttachmentText = false
+  inlineAttachmentText = false,
+  inlineImageText = false
 ): MessageParam[] => {
   const messages: MessageParam[] = []
   let previousReminder: string | undefined
@@ -369,14 +375,14 @@ export const toRequestMessages = (
   }
   for (const [user, reply] of getContextRounds(history)) {
     // 历史提问没有文字、附件也都没有 serverId 时，提问为空，连同回答一起省略。
-    if (!user.content && toFileBlocks(user.files, inlineAttachmentText).length === 0) {
+    if (!user.content && toFileBlocks(user.files, inlineAttachmentText, inlineImageText).length === 0) {
       continue
     }
     appendReminder(reply.latestReminder)
-    messages.push(toUserParam(user, inlineAttachmentText), toAssistantParam(reply))
+    messages.push(toUserParam(user, inlineAttachmentText, inlineImageText), toAssistantParam(reply))
   }
   appendReminder(latestReminder)
-  messages.push(toUserParam(question, inlineAttachmentText))
+  messages.push(toUserParam(question, inlineAttachmentText, inlineImageText))
   if (prefix?.prefix) {
     const assistant = toAssistantParam(prefix, true, thinking)
     // 没有非空白正文或有效思考时直接重发原问题，避免服务端拒绝空 Prefill。

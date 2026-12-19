@@ -13,6 +13,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { providerAdapterFor } from './providers.mjs'
 
 /** 工具回传后最多再问几轮；最后一轮不带工具，强制模型收尾 */
 const MAX_ROUNDS = 5
@@ -38,26 +39,10 @@ const hostOf = (url) => {
   }
 }
 
-/** 各平台上 messages 接口的地址 */
-const messagesUrl = (provider) =>
-  provider.baseURL.replace(/\/+$/, '') + (provider.platform === 'official' ? '/anthropic/v1/messages' : '/messages')
+/** 各平台 messages 接口的地址与请求头都交给 provider 适配器 */
+const messagesUrl = (provider) => providerAdapterFor(provider).url(provider, '/messages')
 
-/** 各平台的请求头；OCGO 需要 x-opencode-session */
-const messagesHeaders = (provider, key) =>
-  provider.platform === 'official'
-    ? {
-        'x-api-key': key,
-        authorization: `Bearer ${key}`,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      }
-    : {
-        'x-opencode-session': provider.session || '',
-        authorization: `Bearer ${key}`,
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      }
+const messagesHeaders = (provider, key) => providerAdapterFor(provider).headers(provider, key)
 
 /**
  * 让 provider 生成会话标题。
