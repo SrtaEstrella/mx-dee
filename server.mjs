@@ -34,7 +34,6 @@ import { randomUUID } from 'node:crypto'
 import { runHybrid, titleFrom } from './gateway/hybrid.mjs'
 import {
   configureProviderAdapters,
-  DEFAULT_OCGO_SESSION,
   providerAdapter,
   providerAdapterFor,
   providerModelReadsImages,
@@ -171,48 +170,29 @@ const MAX_CACHED_UPLOAD = 40 * 1024 * 1024
  *     session?, models: string[], defaultModel?, toolsChannel?: boolean }
  */
 
-const OFFICIAL_BASE = pickEnv('OFFICIAL_API_BASE') || providerAdapter('official').defaultBaseURL
-const OCGO_BASE = pickEnv('OCGO_API_BASE') || providerAdapter('ocgo').defaultBaseURL
-const OCGO_SESSION = pickEnv('OCGO_SESSION') || DEFAULT_OCGO_SESSION
+// 本地 .env / 环境变量覆盖的默认地址与会话：由各适配器声明的环境变量名统一读取
+const adapterBaseURLs = {}
+const adapterSessions = {}
+for (const platform of providerPlatforms) {
+  const adapter = providerAdapter(platform)
+  if (adapter.envBaseURL) {
+    const value = pickEnv(adapter.envBaseURL)
+    if (value) adapterBaseURLs[platform] = value
+  }
+  if (adapter.envSession) {
+    const value = pickEnv(adapter.envSession)
+    if (value) adapterSessions[platform] = value
+  }
+}
+configureProviderAdapters({ baseURLs: adapterBaseURLs, sessions: adapterSessions })
 
-const DEFAULT_OFFICIAL_MODELS = providerAdapter('official').defaultModels
-const DEFAULT_OCGO_MODELS = providerAdapter('ocgo').defaultModels
-
-// 本地 .env / 环境变量覆盖的默认地址与会话，交给适配器统一使用
-configureProviderAdapters({
-  officialBaseURL: OFFICIAL_BASE,
-  ocgoBaseURL: OCGO_BASE,
-  ocgoSession: OCGO_SESSION,
-})
-
-/** 首次启动用环境变量生成默认 provider */
+/** 首次启动用各适配器的 bootstrap 生成默认 provider */
 function bootstrapProviders() {
   const list = []
-  const officialKey = pickEnv('DEEPSEEK_API_KEY', 'OFFICIAL_API_KEY')
-  if (officialKey) {
-    list.push({
-      id: 'official-default',
-      name: 'DeepSeek API',
-      platform: 'official',
-      baseURL: OFFICIAL_BASE,
-      apiKey: officialKey,
-      models: DEFAULT_OFFICIAL_MODELS,
-      defaultModel: providerAdapter('official').defaultModel,
-      toolsChannel: true,
-    })
-  }
-  const ocgoKey = pickEnv('OPENCODE_GO_API_KEY', 'OCGO_API_KEY') || dshCred.ocgo
-  if (ocgoKey) {
-    list.push({
-      id: 'ocgo-default',
-      name: 'OpenCode Go',
-      platform: 'ocgo',
-      baseURL: OCGO_BASE,
-      apiKey: ocgoKey,
-      session: OCGO_SESSION,
-      models: DEFAULT_OCGO_MODELS,
-      defaultModel: providerAdapter('ocgo').defaultModel,
-    })
+  for (const platform of providerPlatforms) {
+    const adapter = providerAdapter(platform)
+    const provider = adapter.bootstrap?.({ pickEnv, credentials: dshCred })
+    if (provider) list.push(provider)
   }
   return { version: 1, providers: list }
 }
@@ -961,6 +941,20 @@ async function listProviders(res) {
   sendJson(res, 200, { providers: registry.providers.map(publicProvider) })
 }
 
+/** 客户端「添加 API」表单的平台选项由适配器注册表生成 */
+function listProviderPlatforms(res) {
+  const platforms = providerPlatforms.map((key) => {
+    const adapter = providerAdapter(key)
+    return {
+      key,
+      label: adapter.label,
+      apiKeyPlaceholder: adapter.apiKeyPlaceholder || '',
+      baseURLPlaceholder: adapter.defaultBaseURL,
+    }
+  })
+  sendJson(res, 200, { platforms })
+}
+
 async function createProvider(req, res) {
   const input = JSON.parse((await readBody(req)).toString('utf8'))
   const adapter = providerAdapter(input.platform)
@@ -1148,6 +1142,10 @@ const server = createServer(async (req, res) => {
         object: 'list',
         data: models.map((id) => ({ id, object: 'model', owned_by: provider?.id || 'gateway' })),
       })
+    }
+
+    if (pathname === '/api/provider-platforms' && req.method === 'GET') {
+      return listProviderPlatforms(res)
     }
 
     if (pathname === '/api/providers' && req.method === 'GET') return await listProviders(res)

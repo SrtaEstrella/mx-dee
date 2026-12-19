@@ -47,19 +47,23 @@ const foldRemindersIntoSystem = (target) => {
 export const DEFAULT_OCGO_SESSION =
   process.env.OCGO_SESSION || '63acfced-83c5-4f27-8be0-edf88cb8679e'
 
-/** OCGO 默认的会话标识（环境变量仅在生成/更新 provider 时写入 provider.session） */
+/** 运行时由网关按本地 .env 覆盖的默认地址与适配器会话 */
 const runtime = {
-  officialBaseURL: 'https://api.deepseek.com',
-  ocgoBaseURL: 'https://opencode.ai/zen/go/v1',
-  ocgoSession: DEFAULT_OCGO_SESSION,
+  baseURLs: {},
+  sessions: {},
 }
 
-/** 由网关按本地 .env 覆盖默认地址与会话 */
-export const configureProviderAdapters = (overrides) => {
-  if (overrides.officialBaseURL) runtime.officialBaseURL = overrides.officialBaseURL
-  if (overrides.ocgoBaseURL) runtime.ocgoBaseURL = overrides.ocgoBaseURL
-  if (overrides.ocgoSession) runtime.ocgoSession = overrides.ocgoSession
+export const configureProviderAdapters = ({ baseURLs = {}, sessions = {} } = {}) => {
+  for (const [key, value] of Object.entries(baseURLs)) {
+    if (value) runtime.baseURLs[key] = value
+  }
+  for (const [key, value] of Object.entries(sessions)) {
+    if (value) runtime.sessions[key] = value
+  }
 }
+
+const ocgoSession = (provider) =>
+  provider.session || runtime.sessions.ocgo || DEFAULT_OCGO_SESSION
 
 /**
  * 适配器字段：
@@ -77,11 +81,28 @@ export const configureProviderAdapters = (overrides) => {
 const officialAdapter = {
   key: 'official',
   route: 'official',
+  label: 'DeepSeek API',
+  apiKeyPlaceholder: 'sk-...',
+  envBaseURL: 'OFFICIAL_API_BASE',
   get defaultBaseURL() {
-    return runtime.officialBaseURL
+    return runtime.baseURLs.official || 'https://api.deepseek.com'
   },
   defaultModels: ['deepseek-flash', 'deepseek-v4-pro'],
   defaultModel: 'deepseek-flash',
+  bootstrap({ pickEnv }) {
+    const key = pickEnv('DEEPSEEK_API_KEY', 'OFFICIAL_API_KEY')
+    if (!key) return null
+    return {
+      id: 'official-default',
+      name: this.label,
+      platform: this.key,
+      baseURL: this.defaultBaseURL,
+      apiKey: key,
+      models: [...this.defaultModels],
+      defaultModel: this.defaultModel,
+      toolsChannel: true,
+    }
+  },
   /** 官方通道自带服务端工具，可作为工具通道；工具由上游直接执行 */
   serverTools: true,
   toolsMode: 'native',
@@ -153,11 +174,29 @@ const officialAdapter = {
 const ocgoAdapter = {
   key: 'ocgo',
   route: 'ocgo',
+  label: 'OCGO',
+  apiKeyPlaceholder: 'oc_sk_...',
+  envBaseURL: 'OCGO_API_BASE',
+  envSession: 'OCGO_SESSION',
   get defaultBaseURL() {
-    return runtime.ocgoBaseURL
+    return runtime.baseURLs.ocgo || 'https://opencode.ai/zen/go/v1'
   },
   defaultModels: ['deepseek-v4.1-flash', 'deepseek-v4-pro', 'mimo-v2.6-flash'],
   defaultModel: 'deepseek-v4.1-flash',
+  bootstrap({ pickEnv, credentials }) {
+    const key = pickEnv('OPENCODE_GO_API_KEY', 'OCGO_API_KEY') || credentials?.ocgo
+    if (!key) return null
+    return {
+      id: 'ocgo-default',
+      name: 'OpenCode Go',
+      platform: this.key,
+      baseURL: this.defaultBaseURL,
+      apiKey: key,
+      session: runtime.sessions.ocgo || DEFAULT_OCGO_SESSION,
+      models: [...this.defaultModels],
+      defaultModel: this.defaultModel,
+    }
+  },
   serverTools: false,
   toolsMode: 'gateway',
   preferredForAuto: true,
@@ -169,7 +208,7 @@ const ocgoAdapter = {
   modelsHeaders(provider, key) {
     return {
       authorization: `Bearer ${key}`,
-      'x-opencode-session': provider.session || runtime.ocgoSession,
+      'x-opencode-session': ocgoSession(provider),
     }
   },
   url(provider, path) {
@@ -178,7 +217,7 @@ const ocgoAdapter = {
   headers(provider, key) {
     return {
       'content-type': 'application/json',
-      'x-opencode-session': provider.session || runtime.ocgoSession,
+      'x-opencode-session': ocgoSession(provider),
       authorization: `Bearer ${key}`,
       'x-api-key': key,
       'anthropic-version': '2023-06-01',
@@ -213,7 +252,7 @@ const ocgoAdapter = {
     return { reasons: [], titleViaFlash: false }
   },
   extraConfig(input) {
-    return { session: input.session || runtime.ocgoSession }
+    return { session: input.session || runtime.sessions.ocgo || DEFAULT_OCGO_SESSION }
   },
 }
 

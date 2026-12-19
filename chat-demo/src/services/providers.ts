@@ -1,7 +1,14 @@
 import { API_ORIGIN } from './api/client.js'
 
-/** 上游平台：官方按 Anthropic 兼容路径，OCGO 走其自有路径 */
-export type ProviderPlatform = 'official' | 'ocgo'
+/** 上游平台标识由服务端适配器注册表提供，客户端不枚举具体渠道 */
+export type ProviderPlatform = string
+
+export type ProviderPlatformInfo = {
+  key: ProviderPlatform
+  label: string
+  apiKeyPlaceholder: string
+  baseURLPlaceholder: string
+}
 
 /** 网关返回的 provider 视图，不含密钥 */
 export type ProviderInfo = {
@@ -44,6 +51,13 @@ const readJson = async <T>(response: Response): Promise<T> => {
 export const fetchProviders = async (): Promise<ProviderInfo[]> => {
   const body = await readJson<{ providers: ProviderInfo[] }>(await fetch(BASE))
   return body.providers ?? []
+}
+
+export const fetchProviderPlatforms = async (): Promise<ProviderPlatformInfo[]> => {
+  const body = await readJson<{ platforms: ProviderPlatformInfo[] }>(
+    await fetch(`${API_ORIGIN}/provider-platforms`)
+  )
+  return body.platforms ?? []
 }
 
 /** 列表缓存：聊天页偶尔需要显示服务商名称，不必每次都请求网关 */

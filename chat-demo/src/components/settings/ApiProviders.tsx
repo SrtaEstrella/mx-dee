@@ -4,11 +4,13 @@ import { useModelChoice } from '../../services/modelChoice.js'
 import {
   createProvider,
   deleteProvider,
+  fetchProviderPlatforms,
   fetchProviders,
   refreshProviderModels,
   setToolsChannel,
   type ProviderInfo,
   type ProviderPlatform,
+  type ProviderPlatformInfo,
 } from '../../services/providers.js'
 import { Button } from '../base/Button.js'
 import { IconButton } from '../base/IconButton.js'
@@ -24,6 +26,7 @@ import styles from './ApiProviders.module.css'
 export const ApiProviders = () => {
   const t = useTranslate()
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null)
+  const [platforms, setPlatforms] = useState<ProviderPlatformInfo[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [adding, setAdding] = useState(false)
 
@@ -41,6 +44,9 @@ export const ApiProviders = () => {
 
   useEffect(() => {
     void reload()
+    void fetchProviderPlatforms()
+      .then(setPlatforms)
+      .catch(() => setPlatforms([]))
   }, [])
 
   return (
@@ -50,14 +56,15 @@ export const ApiProviders = () => {
           <div className={styles.title}>{t('apiProvidersTitle')}</div>
           <div className={styles.hint}>{t('apiProvidersHint')}</div>
         </div>
-        <Button variant="outlined" size="m" onClick={() => setAdding(true)} disabled={adding}>
+        <Button variant="outlined" size="m" onClick={() => setAdding(true)} disabled={adding || !platforms?.length}>
           {t('apiProvidersAdd')}
         </Button>
       </div>
 
       {/* 表单紧贴标题栏：点「添加 API」后立即出现在视野内，不被已有卡片挤到底部 */}
-      {adding ? (
+      {adding && platforms?.length ? (
         <ProviderForm
+          platforms={platforms}
           onCancel={() => setAdding(false)}
           onCreated={async (created) => {
             setAdding(false)
@@ -82,7 +89,15 @@ export const ApiProviders = () => {
         <div className={styles.empty}>{t('apiProvidersEmpty')}</div>
       ) : (
         providers.map((provider) => (
-          <ProviderCard key={provider.id} provider={provider} onChanged={reload} />
+          <ProviderCard
+            key={provider.id}
+            provider={provider}
+            platformLabel={
+              platforms?.find((platform) => platform.key === provider.platform)?.label ??
+              provider.platform
+            }
+            onChanged={reload}
+          />
         ))
       )}
     </div>
@@ -91,9 +106,11 @@ export const ApiProviders = () => {
 
 const ProviderCard = ({
   provider,
+  platformLabel,
   onChanged,
 }: {
   provider: ProviderInfo
+  platformLabel: string
   onChanged: () => Promise<void>
 }) => {
   const t = useTranslate()
@@ -126,7 +143,7 @@ const ProviderCard = ({
     <div className={styles.card}>
       <div className={styles.cardHeader}>
         <span className={styles.cardName}>{provider.name}</span>
-        <span className={styles.badge}>{provider.platform}</span>
+        <span className={styles.badge}>{platformLabel}</span>
         {provider.toolsChannel ? (
           <span className={`${styles.badge} ${styles.badgeTools}`}>{t('apiProvidersToolsChannel')}</span>
         ) : null}
@@ -195,15 +212,18 @@ const ProviderCard = ({
 }
 
 const ProviderForm = ({
+  platforms,
   onCancel,
   onCreated,
 }: {
+  platforms: ProviderPlatformInfo[]
   onCancel: () => void
   onCreated: (created: ProviderInfo) => Promise<void>
 }) => {
   const t = useTranslate()
   const [name, setName] = useState('')
-  const [platform, setPlatform] = useState<ProviderPlatform>('official')
+  const [platform, setPlatform] = useState<ProviderPlatform>(platforms[0]?.key ?? '')
+  const selectedPlatform = platforms.find((item) => item.key === platform)
   const [apiKey, setApiKey] = useState('')
   const [baseURL, setBaseURL] = useState('')
   const [busy, setBusy] = useState(false)
@@ -248,10 +268,7 @@ const ProviderForm = ({
         <Select
           ariaLabel={t('apiProvidersPlatform')}
           value={platform}
-          options={[
-            { value: 'official', label: t('apiProvidersPlatformOfficial') },
-            { value: 'ocgo', label: t('apiProvidersPlatformOcgo') },
-          ]}
+          options={platforms.map((item) => ({ value: item.key, label: item.label }))}
           onChange={(value) => setPlatform(value as ProviderPlatform)}
         />
       </label>
@@ -263,7 +280,7 @@ const ProviderForm = ({
           type="password"
           value={apiKey}
           onChange={(event) => setApiKey(event.target.value)}
-          placeholder={platform === 'official' ? 'sk-...' : 'oc_sk_...'}
+          placeholder={selectedPlatform?.apiKeyPlaceholder ?? ''}
           autoComplete="off"
         />
       </label>
@@ -274,7 +291,7 @@ const ProviderForm = ({
           className={styles.input}
           value={baseURL}
           onChange={(event) => setBaseURL(event.target.value)}
-          placeholder={platform === 'official' ? 'https://api.deepseek.com' : 'https://opencode.ai/zen/go/v1'}
+          placeholder={selectedPlatform?.baseURLPlaceholder ?? ''}
         />
       </label>
 
