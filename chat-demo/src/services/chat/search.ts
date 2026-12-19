@@ -1,5 +1,5 @@
 import { loadSession, loadSessionSummaries, scanSessions } from './db.js'
-import type { AssistantMessage, Message, Session } from './types.js'
+import type { AssistantMessage, Message } from './types.js'
 
 /** 一条会话搜索命中：定位到会话，并带一段可高亮的上下文 */
 export type SessionSearchHit = {
@@ -86,11 +86,9 @@ export const parseDateQuery = (query: string): { start: number; end: number } | 
 }
 
 /**
- * 在全部会话里搜索关键词（大小写不敏感的子串匹配）。
- * 输入合法的 YYYYMMDD 时改为按消息创建日期查找，全局与单会话都适用。
- *
- * 标题取自摘要表，正文由游标逐条扫描。
- * 每个会话最多产出一条关键词命中；日期检索则返回当天各条消息。
+ * 在全部会话里搜索关键词（大小写不敏感的子串匹配），标题与消息正文都会参与。
+ * 输入合法的 YYYYMMDD 时还会额外按消息创建日期匹配：日期命中与关键词命中合并，
+ * 同一个会话标题 / 同一条消息不重复返回。会话内搜索则同时匹配当前会话的日期与正文。
  * signal 用于在输入变化时中断旧查询。
  */
 export const searchSessions = async (
@@ -102,75 +100,27 @@ export const searchSessions = async (
     return []
   }
   const limit = options.limit ?? 50
-  const hits: SessionSearchHit[] = []
-  const seen = new Set<string>()
   const dateRange = parseDateQuery(keyword)
 
-  /** 按消息创建日期命中的结果；月度或年份切换由 Date 自己进位 */
-  const dateHit = (session: Session, message: Message) => {
-    const text = messageText(message)
-    if (!text.trim()) {
-      return null
-    }
-    return {
-      sessionId: session.id,
-      sessionTitle: session.title,
-      updatedAt: message.createdAt,
-      titleHit: false,
-      messageId: message.id,
-      role: message.role,
-      ...buildSnippet(text, 0, 0),
-    } satisfies SessionSearchHit
-  }
-
-  if (dateRange) {
-    const start = dateRange.start
-    const end = dateRange.end
-    if (options.sessionId) {
-      const session = await loadSession(options.sessionId)
-      if (!session || options.signal?.aborted) {
-        return []
-      }
-      for (const message of session.messages) {
-        if (message.createdAt < start || message.createdAt >= end) {
-          continue
-        }
-        const hit = dateHit(session, message)
-        if (hit) hits.push(hit)
-      }
-      return hits.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
-    }
-
-    await scanSessions((session) => {
-      if (options.signal?.aborted) {
-        return false
-      }
-      for (const message of session.messages) {
-        if (message.createdAt < start || message.createdAt >= end) {
-          continue
-        }
-        const hit = dateHit(session, message)
-        if (hit) hits.push(hit)
-      }
-      return true
-    })
-    return hits.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
-  }
-
-  // 指定会话时只搜这一条，并且每条消息都可能命中（对话内搜索）
+  // 指定会话：每条命中的消息都返回，日期与关键词可以同时命中同一条消息
   if (options.sessionId) {
     const session = await loadSession(options.sessionId)
     if (!session || options.signal?.aborted) {
       return []
     }
+    const hits: SessionSearchHit[] = []
     for (const message of session.messages) {
-      if (hits.length >= limit) {
-        break
-      }
       const text = messageText(message)
-      if (!text) continue
+      if (!text) {
+        continue
+      }
+      const dateMatch =
+        !!dateRange && message.createdAt >= dateRange.start && message.createdAt < dateRange.end
       const index = text.toLowerCase().indexOf(keyword)
-      if (index < 0) continue
+      const keywordMatch = index >= 0
+      if (!dateMatch && !keywordMatch) {
+        continue
+      }
       hits.push({
         sessionId: session.id,
         sessionTitle: session.title,
@@ -178,24 +128,30 @@ export const searchSessions = async (
         titleHit: false,
         messageId: message.id,
         role: message.role,
-        ...buildSnippet(text, index, keyword.length),
+        ...buildSnippet(
+          text,
+          keywordMatch ? index : 0,
+          keywordMatch ? keyword.length : 0
+        ),
       })
     }
-    return hits.sort((a, b) => b.updatedAt - a.updatedAt)
+    return hits.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
   }
 
+  // 全局关键词：标题命中，以及每个会话至多一条正文命中
   const summaries = await loadSessionSummaries()
   if (options.signal?.aborted) {
     return []
   }
-
-  // 标题命中优先展示
+  const keywordHits: SessionSearchHit[] = []
+  const titleMatched = new Set<string>()
   for (const summary of summaries) {
-    if (hits.length >= limit) break
     const index = summary.title.toLowerCase().indexOf(keyword)
-    if (index < 0) continue
-    seen.add(summary.id)
-    hits.push({
+    if (index < 0) {
+      continue
+    }
+    titleMatched.add(summary.id)
+    keywordHits.push({
       sessionId: summary.id,
       sessionTitle: summary.title,
       updatedAt: summary.updatedAt,
@@ -206,22 +162,51 @@ export const searchSessions = async (
     })
   }
 
-  // 正文命中：游标逐条扫描，命中即止（每会话一条）
-  if (hits.length < limit) {
-    await scanSessions((session) => {
-      if (options.signal?.aborted || hits.length >= limit) {
-        return false
+  // 日期命中与关键词正文命中共用一次游标扫描
+  const dateHits: SessionSearchHit[] = []
+  await scanSessions((session) => {
+    if (options.signal?.aborted) {
+      return false
+    }
+    if (dateRange) {
+      for (const message of session.messages) {
+        if (message.createdAt < dateRange.start || message.createdAt >= dateRange.end) {
+          continue
+        }
+        const text = messageText(message)
+        if (!text.trim()) {
+          continue
+        }
+        // 日期命中的消息里如果也包含关键词，顺带高亮它
+        const index = text.toLowerCase().indexOf(keyword)
+        const keywordMatch = index >= 0
+        dateHits.push({
+          sessionId: session.id,
+          sessionTitle: session.title,
+          updatedAt: message.createdAt,
+          titleHit: false,
+          messageId: message.id,
+          role: message.role,
+          ...buildSnippet(
+            text,
+            keywordMatch ? index : 0,
+            keywordMatch ? keyword.length : 0
+          ),
+        })
       }
-      if (seen.has(session.id)) {
-        return true
-      }
+    }
+
+    if (!titleMatched.has(session.id)) {
       for (const message of session.messages) {
         const text = messageText(message)
-        if (!text) continue
+        if (!text) {
+          continue
+        }
         const index = text.toLowerCase().indexOf(keyword)
-        if (index < 0) continue
-        seen.add(session.id)
-        hits.push({
+        if (index < 0) {
+          continue
+        }
+        keywordHits.push({
           sessionId: session.id,
           sessionTitle: session.title,
           updatedAt: session.updatedAt,
@@ -232,9 +217,21 @@ export const searchSessions = async (
         })
         break
       }
-      return true
-    })
-  }
+    }
+    return true
+  })
 
-  return hits.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
+  // 合并：同一标题或同一条消息只保留一次。日期命中优先保留消息自己的时间，
+  // 且在生成时已高亮其中出现的关键词。
+  const merged = new Map<string, SessionSearchHit>()
+  for (const hit of dateHits) {
+    merged.set(`${hit.sessionId}:${hit.messageId}`, hit)
+  }
+  for (const hit of keywordHits) {
+    const key = hit.titleHit ? `title:${hit.sessionId}` : `${hit.sessionId}:${hit.messageId}`
+    if (!merged.has(key)) {
+      merged.set(key, hit)
+    }
+  }
+  return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
 }
