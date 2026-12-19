@@ -58,7 +58,7 @@ export async function titleFrom(provider, key, question) {
       method: 'POST',
       headers: messagesHeaders(provider, key),
       body: JSON.stringify({
-        model: provider.defaultModel || 'deepseek-flash',
+        model: provider.defaultModel || providerAdapterFor(provider)?.defaultModel,
         max_tokens: 32,
         thinking: { type: 'disabled' },
         messages: [
@@ -111,9 +111,10 @@ async function withTimeout(run, ms) {
 
 async function callSearch(toolsProvider, toolsKey, query, oriQuestion) {
   return withTimeout(async (signal) => {
-    const response = await fetch(`${toolsProvider.baseURL.replace(/\/+$/, '')}/v1/tools/search`, {
+    const toolsAdapter = providerAdapterFor(toolsProvider)
+    const response = await fetch(toolsAdapter.toolsUrl(toolsProvider, 'search'), {
       method: 'POST',
-      headers: { authorization: `Bearer ${toolsKey}`, 'content-type': 'application/json' },
+      headers: { ...toolsAdapter.toolsHeaders(toolsProvider, toolsKey), 'content-type': 'application/json' },
       body: JSON.stringify({
         query: query.slice(0, 128),
         count: SEARCH_COUNT,
@@ -130,9 +131,10 @@ async function callSearch(toolsProvider, toolsKey, query, oriQuestion) {
 
 async function callFetch(toolsProvider, toolsKey, url) {
   return withTimeout(async (signal) => {
-    const response = await fetch(`${toolsProvider.baseURL.replace(/\/+$/, '')}/v1/tools/fetch`, {
+    const toolsAdapter = providerAdapterFor(toolsProvider)
+    const response = await fetch(toolsAdapter.toolsUrl(toolsProvider, 'fetch'), {
       method: 'POST',
-      headers: { authorization: `Bearer ${toolsKey}`, 'content-type': 'application/json' },
+      headers: { ...toolsAdapter.toolsHeaders(toolsProvider, toolsKey), 'content-type': 'application/json' },
       body: JSON.stringify({ url }),
       signal,
     })
@@ -428,6 +430,7 @@ export async function runHybrid({
   const nextIndex = () => counter++
   const messageId = newId('msg')
   const model = body.model
+  const adapter = providerAdapterFor(provider)
 
   sse(res, 'message_start', {
     type: 'message_start',
@@ -455,19 +458,8 @@ export async function runHybrid({
     cache_read_input_tokens: 0,
   }
 
-  /**
-   * OCGO 的 message_start 常把标准 token 字段留空，只在 opencode.tokens 里给出明细；
-   * 汇总前先按明细补齐，否则整轮用量会一直显示 0。
-   */
-  const usageCounts = (value) => {
-    const tokens = value?.opencode?.tokens
-    return {
-      input: value?.input_tokens || tokens?.input || 0,
-      cacheRead: value?.cache_read_input_tokens || tokens?.cache_read || 0,
-      cacheCreation: value?.cache_creation_input_tokens || 0,
-      output: value?.output_tokens || tokens?.output || 0,
-    }
-  }
+  // 用量的渠道差异（如 OCGO 的 opencode.tokens 明细）由适配器归一
+  const usageCounts = (value) => adapter.normalizeUsage(value)
 
   // latest_reminder 角色 OCGO 不认，转成系统提示
   const reminders = (body.messages || [])
@@ -607,15 +599,9 @@ export async function runHybrid({
     const finalRound = round === MAX_ROUNDS - 1
     let upstream
     try {
-      upstream = await fetch(`${provider.baseURL.replace(/\/+$/, '')}/messages`, {
+      upstream = await fetch(adapter.url(provider, '/messages'), {
         method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-opencode-session': provider.session || '',
-          authorization: `Bearer ${key}`,
-          'x-api-key': key,
-          'anthropic-version': '2023-06-01',
-        },
+        headers: adapter.headers(provider, key),
         body: JSON.stringify({
           model,
           max_tokens: body.max_tokens ?? DEFAULT_MAX_TOKENS,
@@ -636,7 +622,7 @@ export async function runHybrid({
       const detail = await upstream.text().catch(() => '')
       sse(res, 'error', {
         type: 'error',
-        error: { type: 'upstream_error', message: `OCGO ${upstream.status} ${detail.slice(0, 200)}` },
+        error: { type: 'upstream_error', message: `${provider.name} ${upstream.status} ${detail.slice(0, 200)}` },
       })
       break
     }

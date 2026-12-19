@@ -14,6 +14,7 @@
  */
 
 import { extractPdfText } from './pdfText.mjs'
+import { providerAdapterFor } from './providers.mjs'
 
 const DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 const TEXT_LIMIT = 200_000
@@ -132,9 +133,10 @@ export const extractDocumentText = async ({ data, mime, name, provider, key, log
     const form = new FormData()
     form.append('purpose', 'text_recognition')
     form.append('file', new Blob([data], { type: mime || 'application/octet-stream' }), name)
-    const response = await fetch(`${provider.baseURL.replace(/\/+$/, '')}/v1/tools/ocr`, {
+    const adapter = providerAdapterFor(provider)
+    const response = await fetch(adapter.toolsUrl(provider, 'ocr'), {
       method: 'POST',
-      headers: { authorization: `Bearer ${key}` },
+      headers: adapter.toolsHeaders(provider, key),
       body: form,
     })
     if (!response.ok) {

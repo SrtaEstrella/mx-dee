@@ -197,7 +197,7 @@ function bootstrapProviders() {
       baseURL: OFFICIAL_BASE,
       apiKey: officialKey,
       models: DEFAULT_OFFICIAL_MODELS,
-      defaultModel: 'deepseek-flash',
+      defaultModel: providerAdapter('official').defaultModel,
       toolsChannel: true,
     })
   }
@@ -211,7 +211,7 @@ function bootstrapProviders() {
       apiKey: ocgoKey,
       session: OCGO_SESSION,
       models: DEFAULT_OCGO_MODELS,
-      defaultModel: 'deepseek-v4.1-flash',
+      defaultModel: providerAdapter('ocgo').defaultModel,
     })
   }
   return { version: 1, providers: list }
@@ -463,8 +463,6 @@ function needsToolsChannel(body) {
 }
 
 // ---------------------------------------------------------------- 上游调用
-
-const joinUrl = (base, path) => base.replace(/\/+$/, '') + path
 
 /**
  * 把上游 SSE 原样转发；给了 titlePromise 时，在 message_delta 帧上补一个 title。
@@ -830,7 +828,11 @@ async function handleMessages(req, res) {
   // OCGO 不接受 title 参数：标题改在转发阶段合成，客户端仍从 message_delta 读。
   // deepseek-v4-pro 同样不接受 title，改由 deepseek-flash 单独生成并在这里补回。
   const titlePromise = titleViaFlash
-    ? titleFrom({ ...provider, defaultModel: 'deepseek-flash' }, key, lastUserText(body))
+    ? titleFrom(
+        { ...provider, defaultModel: adapter.titleFallbackModel || provider.defaultModel },
+        key,
+        lastUserText(body)
+      )
     : adapter.syntheticTitle && wantsTitle
       ? titleFrom(provider, key, lastUserText(body))
       : undefined
@@ -941,7 +943,10 @@ async function passthroughOfficial(req, res, path) {
 
   let upstreamRes
   try {
-    upstreamRes = await fetch(joinUrl(provider.baseURL, path), init)
+    const upstreamUrl = path.startsWith('/v1/tools/')
+      ? providerAdapterFor(provider).toolsUrl(provider, path.slice('/v1/tools/'.length))
+      : providerUrl(provider, path)
+    upstreamRes = await fetch(upstreamUrl, init)
   } catch (err) {
     return sendJson(res, 502, { error: { type: 'upstream_unreachable', message: err.message } })
   }
@@ -1133,7 +1138,12 @@ const server = createServer(async (req, res) => {
     // Key 校验：前端用 GET /models 验证，真实 Key 不出服务端
     if (pathname === '/api/models' && req.method === 'GET') {
       const provider = findProvider(String(req.headers['x-ds-provider'] || '')) || defaultProvider()
-      const models = provider?.models?.length ? provider.models : ['deepseek-flash']
+      const fallbackModel = provider?.defaultModel || providerAdapterFor(provider)?.defaultModel
+      const models = provider?.models?.length
+        ? provider.models
+        : fallbackModel
+          ? [fallbackModel]
+          : []
       return sendJson(res, 200, {
         object: 'list',
         data: models.map((id) => ({ id, object: 'model', owned_by: provider?.id || 'gateway' })),

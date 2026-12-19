@@ -66,9 +66,12 @@ export const configureProviderAdapters = (overrides) => {
  * - url/urlFor：messages、files 等接口路径
  * - modelsUrl/modelsHeaders：拉模型列表时的地址与请求头
  * - headers：JSON 请求的鉴权与版本头
+ * - toolsUrl/toolsHeaders：搜索、抓页、OCR 等工具接口的地址与鉴权
  * - normalizeModel：把上游模型对象归一成 { id, inputModalities }
+ * - normalizeUsage：把上游的 token 用量字段归一成 input/cacheRead/cacheCreation/output
  * - transformRequest：协议兼容处理（OCGO 剥除不认识的字段、把 reminder 并入 system）
  * - applyModelCompatibility：模型级兼容策略（官方 v4-pro 的工具/标题处理）
+ * - extraConfig：创建服务商时附加的平台配置（如 OCGO 的 session）
  * - serverTools / toolsMode / rewritesAttachments / syntheticTitle：调度能力标记
  */
 const officialAdapter = {
@@ -94,6 +97,13 @@ const officialAdapter = {
   url(provider, path) {
     return joinUrl(provider.baseURL, `/anthropic/v1${path}`)
   },
+  /** 官方工具 API（搜索、抓页、OCR）的地址与鉴权 */
+  toolsUrl(provider, tool) {
+    return joinUrl(provider.baseURL, `/v1/tools/${tool}`)
+  },
+  toolsHeaders(provider, key) {
+    return { authorization: `Bearer ${key}` }
+  },
   headers(provider, key) {
     return {
       'content-type': 'application/json',
@@ -106,6 +116,14 @@ const officialAdapter = {
     return {
       id: modelIdOf(raw),
       inputModalities: normalizeInputModalities(raw?.input_modalities),
+    }
+  },
+  normalizeUsage(value) {
+    return {
+      input: value?.input_tokens || 0,
+      cacheRead: value?.cache_read_input_tokens || 0,
+      cacheCreation: value?.cache_creation_input_tokens || 0,
+      output: value?.output_tokens || 0,
     }
   },
   transformRequest() {},
@@ -170,6 +188,19 @@ const ocgoAdapter = {
     return {
       id: modelIdOf(raw),
       inputModalities: normalizeInputModalities(raw?.modalities?.input),
+    }
+  },
+  /**
+   * OCGO 的 message_start 常把标准 token 字段留空，只在 opencode.tokens 里给出明细；
+   * 汇总前先按明细补齐，否则整轮用量会一直显示 0。
+   */
+  normalizeUsage(value) {
+    const tokens = value?.opencode?.tokens
+    return {
+      input: value?.input_tokens || tokens?.input || 0,
+      cacheRead: value?.cache_read_input_tokens || tokens?.cache_read || 0,
+      cacheCreation: value?.cache_creation_input_tokens || 0,
+      output: value?.output_tokens || tokens?.output || 0,
     }
   },
   transformRequest(body, target) {
