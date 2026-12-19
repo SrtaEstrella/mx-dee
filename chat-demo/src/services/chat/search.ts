@@ -1,5 +1,5 @@
 import { loadSession, loadSessionSummaries, scanSessions } from './db.js'
-import type { AssistantMessage, Message } from './types.js'
+import type { AssistantMessage, Message, Session } from './types.js'
 
 /** 一条会话搜索命中：定位到会话，并带一段可高亮的上下文 */
 export type SessionSearchHit = {
@@ -60,10 +60,37 @@ const buildSnippet = (text: string, index: number, length: number) => {
 }
 
 /**
+ * 输入 YYYYMMDD 时解析成浏览器本地时区当天的时间范围（左闭右开）。
+ * 格式或日期无效（例如 20250230）返回 null，按普通关键词处理。
+ */
+export const parseDateQuery = (query: string): { start: number; end: number } | null => {
+  if (!/^\d{8}$/.test(query)) {
+    return null
+  }
+  const year = Number(query.slice(0, 4))
+  const month = Number(query.slice(4, 6))
+  const day = Number(query.slice(6, 8))
+  if (year < 1000 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null
+  }
+  const start = new Date(year, month - 1, day)
+  if (
+    start.getFullYear() !== year ||
+    start.getMonth() !== month - 1 ||
+    start.getDate() !== day
+  ) {
+    return null
+  }
+  const end = new Date(year, month - 1, day + 1)
+  return { start: start.getTime(), end: end.getTime() }
+}
+
+/**
  * 在全部会话里搜索关键词（大小写不敏感的子串匹配）。
+ * 输入合法的 YYYYMMDD 时改为按消息创建日期查找，全局与单会话都适用。
  *
  * 标题取自摘要表，正文由游标逐条扫描。
- * 每个会话最多产出一条命中，结果按最后更新时间倒序。
+ * 每个会话最多产出一条关键词命中；日期检索则返回当天各条消息。
  * signal 用于在输入变化时中断旧查询。
  */
 export const searchSessions = async (
@@ -77,6 +104,58 @@ export const searchSessions = async (
   const limit = options.limit ?? 50
   const hits: SessionSearchHit[] = []
   const seen = new Set<string>()
+  const dateRange = parseDateQuery(keyword)
+
+  /** 按消息创建日期命中的结果；月度或年份切换由 Date 自己进位 */
+  const dateHit = (session: Session, message: Message) => {
+    const text = messageText(message)
+    if (!text.trim()) {
+      return null
+    }
+    return {
+      sessionId: session.id,
+      sessionTitle: session.title,
+      updatedAt: message.createdAt,
+      titleHit: false,
+      messageId: message.id,
+      role: message.role,
+      ...buildSnippet(text, 0, 0),
+    } satisfies SessionSearchHit
+  }
+
+  if (dateRange) {
+    const start = dateRange.start
+    const end = dateRange.end
+    if (options.sessionId) {
+      const session = await loadSession(options.sessionId)
+      if (!session || options.signal?.aborted) {
+        return []
+      }
+      for (const message of session.messages) {
+        if (message.createdAt < start || message.createdAt >= end) {
+          continue
+        }
+        const hit = dateHit(session, message)
+        if (hit) hits.push(hit)
+      }
+      return hits.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
+    }
+
+    await scanSessions((session) => {
+      if (options.signal?.aborted) {
+        return false
+      }
+      for (const message of session.messages) {
+        if (message.createdAt < start || message.createdAt >= end) {
+          continue
+        }
+        const hit = dateHit(session, message)
+        if (hit) hits.push(hit)
+      }
+      return true
+    })
+    return hits.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
+  }
 
   // 指定会话时只搜这一条，并且每条消息都可能命中（对话内搜索）
   if (options.sessionId) {
