@@ -33,6 +33,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   message,
   isLast,
   streaming,
+  questionHasAttachments,
   busy,
   versions,
   onSelectVersion,
@@ -41,6 +42,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   message: AssistantMessageType
   isLast: boolean
   streaming: boolean
+  /** 上一条用户消息带附件：在请求真正开始流式前显示附件处理状态 */
+  questionHasAttachments: boolean
   busy: boolean
   versions: MessageVersions
   onSelectVersion: SelectMessageVersion
@@ -48,7 +51,13 @@ export const AssistantMessage = memo(function AssistantMessage({
   const t = useTranslate()
   const view = useReplyView(message, streaming)
   const panelEntry = useSearchPanel((state) => state.entry)
-  const notice = streaming ? null : describeReply(message)
+  const preparingAttachments =
+    !streaming &&
+    message.status === 'pending' &&
+    questionHasAttachments &&
+    view.steps.length === 0 &&
+    !view.answer
+  const notice = streaming || preparingAttachments ? null : describeReply(message)
   // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
   const refused = message.stopReason === 'refusal'
   const answer = refused ? null : view.answer
@@ -78,7 +87,14 @@ export const AssistantMessage = memo(function AssistantMessage({
           sources={view.sources}
         />
       ) : null}
-      {waiting ? (
+      {preparingAttachments ? (
+        <div className={styles.waiting} role="status">
+          {[0, 1, 2].map((index) => (
+            <span key={index} className={styles.waitingDot} />
+          ))}
+          <span className={styles.waitingText}>{t('messagePreparingAttachments')}</span>
+        </div>
+      ) : waiting ? (
         <div className={styles.waiting}>
           {[0, 1, 2].map((index) => (
             <span key={index} className={styles.waitingDot} />
@@ -140,7 +156,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           </span>
         </div>
       ) : null}
-      {streaming ? null : (
+      {streaming || preparingAttachments ? null : (
         <div className={styles.bottom}>
           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>

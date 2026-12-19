@@ -132,6 +132,7 @@ export const en = {
   mermaidSwitchLabel: 'Toggle between Mermaid diagram and code',
   toolSearchIntro: 'Searching for',
   messageSearching: 'Searching...',
+  messagePreparingAttachments: 'Preparing attachments…',
   imageSearching: 'Searching by image...',
   searchStopped: 'Search stopped',
   toolSearchFail: 'Search currently unavailable',

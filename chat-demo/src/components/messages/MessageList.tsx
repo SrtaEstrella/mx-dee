@@ -261,6 +261,9 @@ export const MessageList = ({
             <div ref={contentRef} className={styles.column}>
               {messages.slice(windowStart).map((message, offset) => {
                 const index = windowStart + offset
+                const previous = index > 0 ? messages[index - 1] : undefined
+                const questionHasAttachments =
+                  previous?.role === 'user' && previous.files.length > 0
                 return message.role === 'user' ? (
                   <UserMessage
                     key={message.id}
@@ -280,6 +283,7 @@ export const MessageList = ({
                     message={message}
                     isLast={index === lastIndex}
                     streaming={streaming && index === lastIndex}
+                    questionHasAttachments={questionHasAttachments}
                     busy={streaming}
                     versions={versions.get(message.id) ?? EMPTY_VERSIONS}
                     onSelectVersion={selectVersion}

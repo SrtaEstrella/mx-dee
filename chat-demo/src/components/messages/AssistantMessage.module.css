@@ -18,6 +18,13 @@
   height: 34px;
 }
 
+.waitingText {
+  margin-left: 2px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  line-height: 20px;
+}
+
 .waitingDot {
   width: 6px;
   height: 6px;

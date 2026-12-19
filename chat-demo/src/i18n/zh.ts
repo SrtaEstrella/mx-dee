@@ -128,6 +128,7 @@ export const zh = {
   mermaidSwitchLabel: 'Mermaid 图表与代码切换',
   toolSearchIntro: '搜索',
   messageSearching: '搜索中...',
+  messagePreparingAttachments: '正在处理附件…',
   imageSearching: '图像搜索中...',
   searchStopped: '搜索已停止',
   toolSearchFail: '联网搜索暂不可用',
