@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { translate } from '../../i18n/index.js'
 import { getAbortReason, throwIfAborted } from '../../utils/abort.js'
 import { createId } from '../../utils/id.js'
 import { ApiError, streamMessage } from '../api/client.js'
@@ -75,6 +76,20 @@ const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
 
 /** 允许自动补标题的请求；手动重命名后取消本轮标题写入，包含主动清空标题的情况。 */
 const titleRequests = new Set<AbortController>()
+
+/**
+ * 标题为空、只有空白，或仍是列表使用的占位标题（新对话 / New chat）时，
+ * 都视为尚未生成标题；下一次请求需要重新携带 title 参数。
+ */
+const isUntitledTitle = (title: string | undefined) => {
+  const value = title?.trim() ?? ''
+  return (
+    !value ||
+    value === translate('untitledChat') ||
+    value === '新对话' ||
+    value === 'New chat'
+  )
+}
 
 type ChatState = {
   ready: boolean
@@ -1246,7 +1261,7 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
  */
 const streamReply = async (sessionId: string, initial: AssistantMessage, request: Request) => {
   const controller = new AbortController()
-  if (!getSession(sessionId)?.title) {
+  if (isUntitledTitle(getSession(sessionId)?.title)) {
     titleRequests.add(controller)
   }
   // 会话选定的 provider 与模型；未设置时由网关按默认策略处理
@@ -1337,7 +1352,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             !get().importingHistory
           ) {
             const title = event.delta.title.trim()
-            updateSession(sessionId, (session) => (session.title ? session : { ...session, title }))
+            updateSession(sessionId, (session) =>
+              isUntitledTitle(session.title) ? { ...session, title } : session
+            )
             titleRequests.delete(controller)
           }
           reply = applyEvent(reply, event, Date.now(), blockIndexes)
