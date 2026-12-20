@@ -1,7 +1,7 @@
 # Launch Mx. Dee: start the gateway in the background (if not already running).
 # No window is opened by default; use the installed Edge app from the Start menu.
 # Pass -Open to focus an existing app window or open one when none exists.
-# Started by MxDee.vbs, which hides the console.
+# Started by MxDeeLauncher.exe, a windowless wrapper for the login shortcut.
 #
 # ASCII only: Windows PowerShell parses .ps1 files without a UTF-8 BOM as ANSI.
 #
@@ -167,12 +167,20 @@ function Start-Gateway {
   }
 
   Write-LaunchLog "starting $node server.mjs --port $Port"
-  Start-Process -FilePath $node `
-    -ArgumentList @((Join-Path $root 'server.mjs'), '--port', "$Port") `
-    -WorkingDirectory $root `
-    -WindowStyle Hidden `
-    -RedirectStandardOutput $logOut `
-    -RedirectStandardError $logErr | Out-Null
+  # Node and cmd are console programs. A hidden window is still a top-level
+  # ConsoleWindowClass window; some window managers list it as a phantom entry.
+  # Let cmd redirect the logs and use CreateNoWindow so the process has no
+  # window at all (rather than Start-Process -WindowStyle Hidden).
+  $server = Join-Path $root 'server.mjs'
+  $commandLine = '"' + $node + '" "' + $server + '" --port ' + $Port `
+    + ' > "' + $logOut + '" 2> "' + $logErr + '"'
+  $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+  $startInfo.FileName = $env:ComSpec
+  $startInfo.Arguments = '/d /s /c "' + $commandLine + '"'
+  $startInfo.WorkingDirectory = $root
+  $startInfo.UseShellExecute = $false
+  $startInfo.CreateNoWindow = $true
+  [System.Diagnostics.Process]::Start($startInfo) | Out-Null
 
   for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Milliseconds 250

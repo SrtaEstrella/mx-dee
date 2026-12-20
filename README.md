@@ -112,7 +112,7 @@ MSYS_NO_PATHCONV=1 DS_CHAT_API_ORIGIN=/api bash scripts/build.sh
 
 ### 启动
 
-Windows 环境可双击 `scripts\MxDee.vbs`：在后台静默启动网关，不弹出窗口；界面通过开始菜单里安装的 Edge 应用打开。
+Windows 环境可双击 `scripts\MxDeeLauncher.exe`：在后台静默启动网关，不弹出窗口，也不留下隐藏的控制台窗口；界面通过开始菜单里安装的 Edge 应用打开。`scripts\MxDee.vbs` 仍保留为兼容入口。
 
 其他入口：
 
